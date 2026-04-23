@@ -2,17 +2,27 @@
   "name": "gianni-cli",
   "version": "1.0.0",
   "description": "AI agent in your terminal",
+  "author": "emqnuele",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/emqnuele/gianni-cli"
+  },
+  "homepage": "https://github.com/emqnuele/gianni-cli",
+  "engines": {
+    "node": ">=18"
+  },
   "main": "dist/index.js",
   "bin": {
     "gianni": "dist/index.js"
   },
   "scripts": {
+    "prepare": "npm run build",
     "build": "tsc",
     "dev": "ts-node src/index.ts",
     "start": "node dist/index.js"
   },
   "keywords": ["cli", "ai", "agent", "terminal"],
-  "license": "MIT",
   "dependencies": {
     "chalk": "^5.3.0",
     "cheerio": "^1.0.0",

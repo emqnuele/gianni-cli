@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-REPO="https://github.com/emanuele/gianni-cli"
+REPO="https://github.com/emqnuele/gianni-cli"
 INSTALL_DIR="$HOME/.gianni-cli"
 
 check_node() {

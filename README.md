@@ -19,13 +19,13 @@ A terminal AI agent powered by [OpenRouter](https://openrouter.ai). Ask question
 ## Installation
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/emanuele/gianni-cli/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/emqnuele/gianni-cli/main/install.sh | bash
 ```
 
 Or manually:
 
 ```sh
-git clone https://github.com/emanuele/gianni-cli
+git clone https://github.com/emqnuele/gianni-cli
 cd gianni-cli
 npm install
 npm run build

@@ -110,7 +110,7 @@ export async function runAgent(prompt: string, config: GianniConfig) {
       headers: {
         Authorization: `Bearer ${config.apiKey}`,
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://github.com/gianni-cli",
+        "HTTP-Referer": "https://github.com/emqnuele/gianni-cli",
         "X-Title": "gianni-cli",
       },
       body: JSON.stringify(requestBody),
