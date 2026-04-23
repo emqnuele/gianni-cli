@@ -127,6 +127,7 @@ export async function runAgent(prompt: string, config: GianniConfig) {
     let fullText = "";
     const toolCalls: Map<number, { id: string; name: string; arguments: string }> = new Map();
     let firstChunk = true;
+    let spinnerRestartedForTools = false;
 
     const body = res.body!;
     const reader = body.getReader();
@@ -172,6 +173,12 @@ export async function runAgent(prompt: string, config: GianniConfig) {
 
         // accumulate tool calls
         if (delta.tool_calls) {
+          // if text was already streaming, re-show spinner while tool args load
+          if (!spinnerRestartedForTools && !firstChunk) {
+            spinnerRestartedForTools = true;
+            process.stdout.write("\n");
+            startSpinner();
+          }
           const deltaToolCalls = delta.tool_calls as Array<Record<string, unknown>>;
           for (const tc of deltaToolCalls) {
             const index = tc.index as number;
