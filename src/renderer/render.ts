@@ -69,32 +69,31 @@ export async function promptApproval(
 ): Promise<"yes" | "no" | "explain"> {
   stopSpinner();
 
-  // fixed inner width — avoids chalk escape code length issues
-  const W = 50;
-  const inner = W - 2; // space inside │ ... │
+  // INNER = chars between the │ borders = 50, TOTAL line = 52
+  const INNER = 50;
 
-  const truncated = display.length > inner - 2
-    ? display.slice(0, inner - 5) + "..."
-    : display;
+  const truncated = display.length > 48 ? display.slice(0, 45) + "..." : display;
 
-  const titlePad = "─".repeat(Math.max(0, W - toolName.length - 4));
-  const displayPad = " ".repeat(Math.max(0, inner - truncated.length - 1));
-  // options line visible length: "[y] Esegui  [n] Rifiuta  [!] Spiega" = 37 chars
-  const optsPad = " ".repeat(Math.max(0, inner - 38));
+  // each line is built as plain text first so lengths are exact
+  const titleSuffix = `─ ${toolName} `;
+  const top    = `┌${titleSuffix}${"─".repeat(Math.max(0, INNER - titleSuffix.length))}┐`;
+  const cont   = `│ ${truncated}${" ".repeat(49 - truncated.length)}│`;
+  const empty  = `│${" ".repeat(INNER)}│`;
+  // "[y] Esegui  [n] Rifiuta  [!] Spiega" = 35 visible chars, pad = 49-1-35 = 13
+  const optsPad = " ".repeat(13);
+  const bottom = `└${"─".repeat(INNER)}┘`;
 
   console.log();
-  console.log(chalk.yellow(`┌─ ${toolName} ${titlePad}┐`));
-  console.log(chalk.yellow("│ ") + chalk.white(truncated) + displayPad + chalk.yellow(" │"));
-  console.log(chalk.yellow("│") + " ".repeat(W) + chalk.yellow("│"));
-  console.log(
-    chalk.yellow("│ ") +
-    chalk.green("[y] Esegui") + "  " +
-    chalk.red("[n] Rifiuta") + "  " +
-    chalk.blue("[!] Spiega") +
-    optsPad +
-    chalk.yellow(" │")
-  );
-  console.log(chalk.yellow("└" + "─".repeat(W) + "┘"));
+  console.log(chalk.white(top));
+  console.log(chalk.white(cont));
+  console.log(chalk.white(empty));
+  // options line: color only the key labels, build right border from plain count
+  process.stdout.write(chalk.white("│ "));
+  process.stdout.write(chalk.green("[y] Esegui") + "  ");
+  process.stdout.write(chalk.red("[n] Rifiuta") + "  ");
+  process.stdout.write(chalk.blue("[!] Spiega"));
+  process.stdout.write(optsPad + chalk.white(" │\n"));
+  console.log(chalk.white(bottom));
   process.stdout.write(chalk.bold("\n> "));
 
   return new Promise((resolve) => {
