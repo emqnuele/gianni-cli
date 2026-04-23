@@ -17,7 +17,7 @@ export interface GianniConfig {
 }
 
 const DEFAULTS: GianniConfig = {
-  model: "google/gemma-3-27b-it:free",
+  model: "moonshotai/kimi-k2.6",
   permissions: {
     mode: "ask",
     allowlist: [
@@ -30,11 +30,15 @@ const DEFAULTS: GianniConfig = {
 };
 
 export const SUGGESTED_MODELS = [
-  { id: "google/gemma-3-27b-it:free", label: "Gemma 3 27B (free, default)" },
-  { id: "anthropic/claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
-  { id: "openai/gpt-4o", label: "GPT-4o" },
-  { id: "google/gemini-2.5-pro", label: "Gemini 2.5 Pro" },
-  { id: "meta-llama/llama-3.3-70b-instruct:free", label: "Llama 3.3 70B (free)" },
+  { id: "moonshotai/kimi-k2.6", label: "Kimi K2.6 (default)" },
+  { id: "minimax/minimax-m2.5:free", label: "MiniMax M2.5 (free)" },
+  { id: "minimax/minimax-m2.7", label: "MiniMax M2.7" },
+  { id: "qwen/qwen3.6-plus", label: "Qwen 3.6 Plus" },
+  { id: "anthropic/claude-sonnet-3-6", label: "Claude 3.6 Sonnet" },
+  { id: "anthropic/claude-haiku-4-5", label: "Claude Haiku 4.5" },
+  { id: "openai/gpt-oss-120b:free", label: "GPT OSS 120B (free)" },
+  { id: "google/gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash Lite Preview" },
+  { id: "google/gemini-3.1-pro-preview", label: "Gemini 3.1 Pro Preview" },
 ];
 
 function ensureDirs() {
