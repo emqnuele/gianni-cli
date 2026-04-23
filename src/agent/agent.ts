@@ -310,6 +310,7 @@ export async function runAgent(prompt: string, config: GianniConfig) {
       });
     }
 
+    process.stdout.write("\n");
     startSpinner();
   }
 
