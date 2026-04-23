@@ -164,7 +164,7 @@ export async function runAgent(prompt: string, config: GianniConfig) {
         if (delta.content && typeof delta.content === "string") {
           if (firstChunk) {
             stopSpinner();
-            console.log();
+            process.stdout.write("\n\n");
             firstChunk = false;
           }
           printToken(delta.content);
