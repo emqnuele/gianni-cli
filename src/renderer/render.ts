@@ -22,7 +22,7 @@ export function stopSpinner() {
 
 export function printHeader(model: string) {
   const modelShort = model.split("/").pop()?.split(":")[0] ?? model;
-  const W = 44;
+  const W = process.stdout.columns || 80;
   const line = "━".repeat(W);
   const gap = " ".repeat(Math.max(1, W - 9 - modelShort.length));
   console.log(chalk.dim(line));
