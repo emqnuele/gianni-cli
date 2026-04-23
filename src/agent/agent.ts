@@ -81,12 +81,13 @@ export async function runAgent(prompt: string, config: GianniConfig) {
   const systemPrompt = buildSystemPrompt(shellHistory);
 
   printHeader(config.model);
-  startSpinner();
 
   let iterations = 0;
   const maxIterations = 20;
 
   while (iterations++ < maxIterations) {
+    startSpinner();
+
     const requestBody = {
       model: config.model,
       messages: [
@@ -272,7 +273,6 @@ export async function runAgent(prompt: string, config: GianniConfig) {
       const answer = await promptApproval(tc.function.name, displayArg);
 
       if (answer === "explain") {
-        // ask the model to explain before re-prompting
         printInfo("\nChiedo a gianni di spiegarsi...\n");
         messages.push({
           role: "tool",
@@ -280,8 +280,6 @@ export async function runAgent(prompt: string, config: GianniConfig) {
           tool_call_id: tc.id,
           name: tc.function.name,
         });
-        // break inner loop, re-enter outer loop to get explanation
-        startSpinner();
         break;
       }
 
@@ -311,7 +309,6 @@ export async function runAgent(prompt: string, config: GianniConfig) {
     }
 
     process.stdout.write("\n");
-    startSpinner();
   }
 
   stopSpinner();
