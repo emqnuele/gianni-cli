@@ -532,23 +532,47 @@ pub fn truncate(s: &str, max: usize) -> String {
     }
     let mut w = 0;
     let mut out = String::new();
-    for c in s.chars() {
+    // widths of the visible chars in `out`, so the ellipsis can make room
+    let mut widths: Vec<(usize, usize)> = Vec::new(); // (byte index, width)
+    let mut styled = false;
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            // copy a whole escape sequence: it takes no room on screen
+            styled = true;
+            out.push(c);
+            if chars.peek() == Some(&'[') {
+                out.push(chars.next().unwrap());
+                for e in chars.by_ref() {
+                    out.push(e);
+                    if e.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
         let c = if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c };
         let cw = c.width().unwrap_or(0);
         if w + cw > max {
-            // make room for the ellipsis
             while w + 1 > max {
-                if let Some(last) = out.pop() {
-                    w -= last.width().unwrap_or(0);
-                } else {
-                    break;
+                match widths.pop() {
+                    Some((at, cw)) => {
+                        out.truncate(at);
+                        w -= cw;
+                    }
+                    None => break,
                 }
             }
             out.push('…');
+            if styled {
+                out.push_str("\x1b[0m");
+            }
             return out;
         }
-        w += cw;
+        widths.push((out.len(), cw));
         out.push(c);
+        w += cw;
     }
     out
 }
@@ -611,6 +635,15 @@ pub fn tilde(path: &std::path::Path) -> String {
         }
     }
     path.display().to_string()
+}
+
+/// Style a UI message, rendering `backtick` spans as code instead of
+/// showing the backticks.
+pub fn with_code(s: &str, base: fn(&str) -> String) -> String {
+    if !s.contains('`') {
+        return base(s);
+    }
+    s.split('`').enumerate().map(|(i, part)| if i % 2 == 1 { paint(pal().code, part) } else { base(part) }).collect()
 }
 
 #[cfg(test)]

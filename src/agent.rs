@@ -252,12 +252,18 @@ impl Agent {
         }
 
         let first_turn = self.session.messages.is_empty();
+        let hidden_before = crate::privacy::total();
         let (ctx_block, seen) =
             context::turn_context(self.cwd(), self.cfg.history_lines, self.session.shell_seen, first_turn, self.include_history).await;
         self.session.shell_seen = seen;
         let attachments = attachments(input, stdin.as_deref(), self.cwd());
         let content =
             if attachments.is_empty() { format!("{ctx_block}\n\n{input}") } else { format!("{ctx_block}\n\n{attachments}\n\n{input}") };
+        let (content, _) = crate::privacy::scrub(&content);
+        let hidden = crate::privacy::total() - hidden_before;
+        if hidden > 0 {
+            ui::line(&theme::faint(&format!("  🔒 {} prima dell'invio", hidden_label(hidden))));
+        }
         if self.session.title.is_none() {
             self.session.title = Some(theme::truncate(input.lines().next().unwrap_or(""), 80));
         }
@@ -461,7 +467,13 @@ impl Agent {
                 if a.is_empty() {
                     return Ok(json!({}));
                 }
-                serde_json::from_str::<Value>(a).map_err(|e| format!("invalid JSON arguments ({e}); re-send the call with valid JSON"))
+                let mut v = serde_json::from_str::<Value>(a)
+                    .map_err(|e| format!("invalid JSON arguments ({e}); re-send the call with valid JSON"))?;
+                // the model only ever saw placeholders: put the real secrets back locally
+                if matches!(c.function.name.as_str(), "write_file" | "edit_file") {
+                    crate::privacy::restore_args(&mut v)?;
+                }
+                Ok(v)
             })
             .collect();
         let known = |name: &str| {
@@ -531,8 +543,9 @@ impl Agent {
                 for (&j, out) in batch.iter().zip(outs) {
                     let (t, d) = tools::describe(&calls[j].function.name, parsed[j].as_ref().unwrap(), &ctx.cwd);
                     ui::tool_header(&t, &d);
-                    ui::tool_result(out.ok, &out.summary, &out.preview);
-                    results[j] = Some(out.content);
+                    let (content, summary) = sealed(&out);
+                    ui::tool_result(out.ok, &summary, &out.preview);
+                    results[j] = Some(content);
                 }
                 continue;
             }
@@ -632,8 +645,9 @@ impl Agent {
                 Some(out) => {
                     // the approval card already showed the diff
                     let preview = if prompted && k == Kind::Write { vec![] } else { out.preview.clone() };
-                    ui::tool_result(out.ok, &out.summary, &preview);
-                    results[i] = Some(out.content);
+                    let (content, summary) = sealed(&out);
+                    ui::tool_result(out.ok, &summary, &preview);
+                    results[i] = Some(content);
                 }
             }
             i += 1;
@@ -666,6 +680,7 @@ impl Agent {
         let question = match kind {
             Kind::Write => "Applico la modifica?",
             Kind::Network => "Scarico la pagina?",
+            Kind::Read => "Lo leggo? (i valori che riconosco come segreti restano oscurati)",
             _ => "Eseguo?",
         };
         ui::line(&format!("  {}", theme::bold(question)));
@@ -879,6 +894,23 @@ fn tools_floor(s: &str, mut i: usize) -> usize {
     i
 }
 
+/// Scrub a tool result before it reaches the model; the UI summary says how
+/// many secrets were hidden.
+fn sealed(out: &tools::Output) -> (String, String) {
+    let (content, n) = crate::privacy::scrub(&out.content);
+    let n = n + out.redacted;
+    let summary = if n > 0 { format!("{} · 🔒 {}", out.summary, hidden_label(n)) } else { out.summary.clone() };
+    (content, summary)
+}
+
+fn hidden_label(n: usize) -> String {
+    if n == 1 {
+        "1 segreto oscurato".into()
+    } else {
+        format!("{n} segreti oscurati")
+    }
+}
+
 /// Inline `@path` mentions and piped stdin as attachments.
 pub fn attachments(input: &str, stdin: Option<&str>, cwd: &Path) -> String {
     let mut out = String::new();
@@ -905,6 +937,8 @@ pub fn attachments(input: &str, stdin: Option<&str>, cwd: &Path) -> String {
             }
             Ok(b) => {
                 let s = String::from_utf8_lossy(&b);
+                let is_env = p.file_name().and_then(|n| n.to_str()).is_some_and(crate::privacy::is_env_file);
+                let s = if is_env { crate::privacy::redact_env_file(&s).0.into() } else { s };
                 out.push_str(&format!("<file path=\"{shown}\">\n{}\n</file>\n", tools::clip(&s, 60_000)));
             }
             Err(e) => out.push_str(&format!("<file path=\"{shown}\">(unreadable: {e})</file>\n")),

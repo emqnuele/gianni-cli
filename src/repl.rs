@@ -21,6 +21,7 @@ pub static COMMANDS: &[SlashCmd] = &[
     SlashCmd { name: "/cost", args: "", desc: "spesa: sessione, modelli, credito del provider" },
     SlashCmd { name: "/budget", args: "[$|off]", desc: "tetto di spesa per questa sessione" },
     SlashCmd { name: "/autocompact", args: "[%|off]", desc: "soglia di compattazione automatica" },
+    SlashCmd { name: "/privacy", args: "", desc: "cosa vede il modello e quali segreti restano sul tuo computer" },
     SlashCmd { name: "/resume", args: "", desc: "riprendi una conversazione precedente" },
     SlashCmd { name: "/copy", args: "", desc: "copia l'ultima risposta negli appunti" },
     SlashCmd { name: "/think", args: "", desc: "mostra/nascondi il ragionamento del modello" },
@@ -102,7 +103,7 @@ pub async fn run(agent: &mut Agent, show_banner: bool) -> Outcome {
         if let Some(v) = crate::update::available() {
             lines.push(theme::paint(theme::pal().accent2, &fit(format!("↑ gianni {v} è disponibile · gianni update"))));
         } else if !crate::context::hook_log().exists() && std::env::var("GIANNI_SHELL_PID").is_err() {
-            lines.push(theme::faint(&fit("tip: `gianni setup` per collegare la shell".into())));
+            lines.push(theme::with_code(&fit("tip: `gianni setup` per collegare la shell".into()), theme::faint));
         }
         ui::banner(env!("CARGO_PKG_VERSION"), &lines);
     }
@@ -188,7 +189,10 @@ async fn slash(agent: &mut Agent, line: &str) -> Flow {
             Err(e) => ui::error(&e),
         },
         "/model" => {
-            let id = if arg.is_empty() { pick_model(&agent.cfg.model) } else { Some(arg.to_string()) };
+            // `/model kimi` opens the picker already filtered; an exact id is used as is
+            let exact =
+                !arg.is_empty() && (crate::models::lookup(arg).is_some_and(|m| m.id == arg) || crate::models::load().models.is_empty());
+            let id = if exact { Some(arg.to_string()) } else { pick_model_query(&agent.cfg.model, arg) };
             if let Some(id) = id {
                 agent.cfg.model = id.clone();
                 agent.tools_enabled = true;
@@ -231,6 +235,7 @@ async fn slash(agent: &mut Agent, line: &str) -> Flow {
         }
         "/init" => return Flow::Prompt(INIT_PROMPT.into()),
         "/context" => context_report(agent),
+        "/privacy" | "/segreti" => privacy_report(agent).await,
         "/cost" | "/usage" | "/spesa" => cost_report(agent).await,
         "/status" => status_report(agent).await,
         "/settings" | "/config" | "/impostazioni" => open_settings(agent, None),
@@ -321,7 +326,10 @@ fn help() {
         ("!comando", "esegue un comando di shell; l'output finisce nel prossimo messaggio"),
         ("\\ + invio, alt+invio, ctrl+j", "va a capo"),
         ("shift+tab", "cambia modalità permessi"),
-        ("↑ ↓", "cronologia"),
+        ("↑ ↓", "cronologia · nei menu: scegli (pagsu/paggiù per saltare)"),
+        ("/model, /resume", "scrivi subito per cercare: filtra mentre digiti"),
+        ("/model kimi", "apre la scelta già filtrata"),
+        (" comando (con spazio)", "nella shell: non finisce nel contesto di gianni"),
         ("ctrl+c", "interrompe gianni / svuota l'input / esce"),
         ("esc esc", "svuota l'input"),
         ("ctrl+l", "pulisce lo schermo"),
@@ -333,41 +341,18 @@ fn help() {
 /// Model picker: curated + live catalog (newest per provider, free ones),
 /// with an inline search.
 pub fn pick_model(current: &str) -> Option<String> {
-    let picks = crate::models::recommended(current);
-    let mut opts: Vec<select::Opt> = picks
-        .iter()
-        .map(|p| {
-            let mark = if p.id == current { " ✓" } else { "" };
-            select::Opt::new(format!("{}{mark}  {}", p.id, p.label)).hint(p.hint.clone())
-        })
-        .collect();
-    opts.push(select::Opt::with_feedback("Cerca nel catalogo o scrivi un id:"));
-    let cur = picks.iter().position(|p| p.id == current).unwrap_or(0);
-    let choice = tokio::task::block_in_place(|| {
-        select::select(&opts, cur, "invio conferma · esc annulla · prezzi in $ per milione di token in/out")
-    });
-    match choice {
-        select::Choice::Pick(i) if i < picks.len() => Some(picks[i].id.clone()),
-        select::Choice::Feedback(_, q) => {
-            let q = q.trim().to_string();
-            if crate::models::known(&q) || (crate::models::catalog_empty() && q.contains('/')) {
-                return Some(q);
-            }
-            let hits = crate::models::search(&q, 12);
-            if hits.is_empty() {
-                ui::warn(&format!("nessun modello trovato per \"{q}\""));
-                return None;
-            }
-            let opts: Vec<select::Opt> =
-                hits.iter().map(|p| select::Opt::new(format!("{}  {}", p.id, p.label)).hint(p.hint.clone())).collect();
-            match tokio::task::block_in_place(|| select::select(&opts, 0, &format!("risultati per \"{q}\" · invio conferma · esc annulla")))
-            {
-                select::Choice::Pick(i) => Some(hits[i].id.clone()),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
+    pick_model_query(current, "")
+}
+
+/// The model picker, optionally opened with a search already typed.
+pub fn pick_model_query(current: &str, query: &str) -> Option<String> {
+    let row = |p: crate::models::Pick| select::Row { id: p.id, label: p.label, hint: p.hint };
+    let base: Vec<select::Row> = crate::models::recommended(current).into_iter().map(row).collect();
+    let total = crate::models::load().models.len();
+    let title = if total > 0 { format!("modello · {total} nel catalogo") } else { "modello".to_string() };
+    let search = |q: &str| crate::models::search(q, 60).into_iter().map(row).collect::<Vec<_>>();
+    let cur = (!current.is_empty()).then_some(current);
+    tokio::task::block_in_place(|| select::search_select(&title, &base, cur, &search, true, query))
 }
 
 pub fn undo(agent: &mut Agent) {
@@ -395,6 +380,59 @@ fn row(k: &str, v: String) {
 
 fn heading(t: &str) {
     ui::line(&format!("  {}", Style::new().fg(theme::pal().accent).bold().paint(&t.to_uppercase())));
+}
+
+async fn privacy_report(agent: &Agent) {
+    ui::blank();
+    heading("privacy");
+    let hook = std::env::var("GIANNI_SHELL_PID").is_ok_and(|v| !v.is_empty());
+    let lines = agent.cfg.history_lines;
+    let history = if !agent.include_history || lines == 0 {
+        theme::muted("disattivata")
+    } else if hook {
+        format!("ultimi {lines} comandi del terminale · testo, exit code e cartella · {}", theme::faint("mai l'output"))
+    } else {
+        format!("ultimi {lines} comandi dalla history della shell · {}", theme::faint("mai l'output"))
+    };
+    row("comandi della shell", history);
+    row("segreti oscurati", format!("{} da quando hai aperto gianni", theme::accent(&crate::privacy::total().to_string())));
+    let env = crate::privacy::protected_env();
+    row(
+        "variabili protette",
+        if env.is_empty() {
+            theme::muted("nessuna chiave nell'ambiente")
+        } else {
+            format!("{} {}", theme::truncate(&env.join(", "), theme::width().saturating_sub(40)), theme::faint("(il valore non parte mai)"))
+        },
+    );
+    row("file con conferma", theme::muted(".env*, ~/.ssh, ~/.aws, ~/.kube, *.pem, *.key, .netrc, .npmrc, credentials…"));
+    row("comandi con conferma", theme::muted("env, printenv, export -p, echo $SEGRETO, cat .env, gh auth token…"));
+    ui::blank();
+    heading("cosa vede il modello al prossimo messaggio");
+    let (block, _) = crate::context::turn_context(
+        agent.cwd(),
+        agent.cfg.history_lines,
+        agent.session.shell_seen,
+        agent.session.messages.is_empty(),
+        agent.include_history,
+    )
+    .await;
+    let (block, _) = crate::privacy::redact(&block);
+    let w = theme::width().saturating_sub(6);
+    for l in block.lines() {
+        let l = theme::truncate(l, w);
+        let shown: String = l
+            .split_inclusive(']')
+            .map(|part| match part.find("[REDACTED:") {
+                Some(i) => format!("{}{}", theme::muted(&part[..i]), theme::ok(&format!("🔒{}", &part[i..]))),
+                None => theme::muted(part),
+            })
+            .collect();
+        ui::line(&format!("  {} {shown}", theme::faint("│")));
+    }
+    ui::blank();
+    ui::hint("i segreti partono come [REDACTED:…] e tornano veri solo sul tuo disco");
+    ui::hint("un comando preceduto da uno spazio resta fuori · historyLines 0 in /settings");
 }
 
 fn context_report(agent: &Agent) {
@@ -623,25 +661,30 @@ fn resume(agent: &mut Agent) {
         .collect();
     // this folder first
     list.sort_by_key(|s| (s.cwd != cwd, std::cmp::Reverse(s.updated)));
-    list.truncate(12);
     if list.is_empty() {
         ui::info("nessun'altra conversazione salvata");
         return;
     }
     let now = crate::session::now();
-    let opts: Vec<select::Opt> = list
+    let rows: Vec<(select::Row, String)> = list
         .iter()
         .map(|s| {
             let ago = theme::human_duration(std::time::Duration::from_secs((now - s.updated).max(0) as u64));
             let n = s.messages.iter().filter(|m| m.role == "user").count();
-            let place = if s.cwd == cwd { String::new() } else { format!(" · {}", theme::tilde(std::path::Path::new(&s.cwd))) };
-            select::Opt::new(theme::truncate(s.title.as_deref().unwrap_or("(senza titolo)"), 50)).hint(format!("{ago} fa · {n} msg{place}"))
+            let place = if s.cwd == cwd { "qui".to_string() } else { theme::tilde(std::path::Path::new(&s.cwd)) };
+            let title = s.title.clone().unwrap_or_else(|| "(senza titolo)".into());
+            let hay = format!("{title} {}", s.cwd).to_lowercase();
+            (select::Row { id: s.id.clone(), label: theme::truncate(&title, 60), hint: format!("{ago} fa · {n} msg · {place}") }, hay)
         })
         .collect();
-    let pick = match tokio::task::block_in_place(|| select::select(&opts, 0, "invio riprende · esc annulla")) {
-        select::Choice::Pick(i) => i,
-        _ => return,
+    let base: Vec<select::Row> = rows.iter().take(30).map(|(r, _)| r.clone()).collect();
+    let search = |q: &str| {
+        let words: Vec<String> = q.split_whitespace().map(|w| w.to_lowercase()).collect();
+        rows.iter().filter(|(_, hay)| words.iter().all(|w| hay.contains(w.as_str()))).map(|(r, _)| r.clone()).take(60).collect::<Vec<_>>()
     };
+    let title = format!("conversazioni · {}", list.len());
+    let Some(id) = tokio::task::block_in_place(|| select::search_select(&title, &base, None, &search, false, "")) else { return };
+    let Some(pick) = list.iter().position(|s| s.id == id) else { return };
     agent.save();
     let chosen = list.swap_remove(pick);
     agent.session = chosen;

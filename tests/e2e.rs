@@ -100,6 +100,7 @@ fn gianni(dir: &std::path::Path, base: &str, args: &[&str]) -> (String, String, 
         .env("HOME", dir.join("home"))
         .env("GIANNI_HOME", dir.join("home/.gianni"))
         .env("GIANNI_NO_UPDATE_CHECK", "1")
+        .env("GIANNI_MODEL", "test/model")
         .env("GIANNI_API_KEY", "test-key")
         .env("GIANNI_BASE_URL", base)
         .env("GIANNI_SESSION", "e2e")
@@ -183,6 +184,7 @@ fn piped_stdin_becomes_context() {
         .env("HOME", dir.join("home"))
         .env("GIANNI_HOME", dir.join("home/.gianni"))
         .env("GIANNI_NO_UPDATE_CHECK", "1")
+        .env("GIANNI_MODEL", "test/model")
         .env("GIANNI_API_KEY", "k")
         .env("GIANNI_BASE_URL", &base)
         .env("GIANNI_SESSION", "e2e-stdin")
@@ -196,6 +198,51 @@ fn piped_stdin_becomes_context() {
     assert!(out.status.success());
     let user = seen.lock().unwrap()[0]["messages"][1]["content"].as_str().unwrap().to_string();
     assert!(user.contains("<stdin>") && user.contains("disk full"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn secrets_never_reach_the_model() {
+    let dir = sandbox("secrets");
+    // fake key, assembled at runtime so it never appears literally in the source
+    let stripe = ["sk", "_live_", "4eC39HqLyjWDarjtT1zdp7dc"].concat();
+    std::fs::write(dir.join("proj/.env"), format!("PORT=3000\nSTRIPE_KEY={stripe}\nINTERNAL=zq81-plk-77xx\n")).unwrap();
+    let (base, seen) = mock(vec![text_reply("ok")]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gianni"))
+        .args(["-n", "guarda @.env e dimmi"])
+        .current_dir(dir.join("proj"))
+        .env("HOME", dir.join("home"))
+        .env("GIANNI_HOME", dir.join("home/.gianni"))
+        .env("GIANNI_NO_UPDATE_CHECK", "1")
+        .env("GIANNI_MODEL", "test/model")
+        .env("GIANNI_API_KEY", "k")
+        .env("GIANNI_BASE_URL", &base)
+        .env("GIANNI_SESSION", "e2e-secrets")
+        .env("MY_SERVICE_TOKEN", "tok-9f8e7d6c5b4a3210")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"log: auth with tok-9f8e7d6c5b4a3210 failed\nAuthorization: Bearer abcdefghijklmnopqrstuv\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let body = seen.lock().unwrap()[0].to_string();
+    for leaked in [stripe.as_str(), "zq81-plk-77xx", "tok-9f8e7d6c5b4a3210", "abcdefghijklmnopqrstuv"] {
+        assert!(!body.contains(leaked), "{leaked} reached the model");
+    }
+    assert!(body.contains("PORT=3000") && body.contains("[REDACTED:"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("segreti oscurati"));
+    // nor the session saved on disk
+    let sessions = std::fs::read_dir(dir.join("home/.gianni/sessions")).unwrap();
+    for f in sessions.flatten() {
+        assert!(!std::fs::read_to_string(f.path()).unwrap_or_default().contains(&stripe));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

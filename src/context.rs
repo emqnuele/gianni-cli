@@ -10,7 +10,6 @@
 use crate::config;
 use regex::Regex;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 pub fn git_root(cwd: &Path) -> Option<PathBuf> {
@@ -436,43 +435,9 @@ pub fn parse_fish(text: &str) -> Vec<String> {
     text.lines().filter_map(|l| l.strip_prefix("- cmd: ").map(|c| c.replace("\\n", "\n").trim().to_string())).collect()
 }
 
-static SECRETS: OnceLock<Vec<Regex>> = OnceLock::new();
-
-/// Mask things that look like credentials before they leave the machine.
+/// Mask credentials before they leave the machine (see [`crate::privacy`]).
 pub fn redact(s: &str) -> String {
-    let res = SECRETS.get_or_init(|| {
-        [
-            r"sk-[A-Za-z0-9_-]{16,}",
-            r"sk-or-[A-Za-z0-9_-]{10,}",
-            r"gh[pousr]_[A-Za-z0-9]{20,}",
-            r"github_pat_[A-Za-z0-9_]{20,}",
-            r"xox[abprs]-[A-Za-z0-9-]{10,}",
-            r"AKIA[0-9A-Z]{16}",
-            r"AIza[0-9A-Za-z_-]{30,}",
-            r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{12,}",
-            r"(?i)((?:api[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z_]*\s*[=:]\s*)\S+",
-            r"(?i)(--(?:api-?key|token|password|secret)[= ])\S+",
-            r"://([^:/\s]+):([^@/\s]+)@",
-        ]
-        .iter()
-        .map(|p| Regex::new(p).unwrap())
-        .collect()
-    });
-    let mut out = s.to_string();
-    for re in res {
-        out = re
-            .replace_all(&out, |c: &regex::Captures| {
-                if c.len() > 2 && c.get(0).is_some_and(|m| m.as_str().starts_with("://")) {
-                    return format!("://{}:***@", &c[1]);
-                }
-                match c.get(1) {
-                    Some(prefix) if c.len() == 2 => format!("{}***", prefix.as_str()),
-                    _ => "***".to_string(),
-                }
-            })
-            .to_string();
-    }
-    out
+    crate::privacy::scrub(s).0
 }
 
 // ───────────────────────────── prompts ─────────────────────────────
@@ -492,7 +457,7 @@ impl Env {
 pub fn system_prompt(env: &Env, summary: Option<&str>) -> String {
     let home = dirs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
     let mut s = String::with_capacity(8000);
-    s.push_str(SYSTEM_BASE);
+    s.push_str(&SYSTEM_BASE.replace("{PRIVACY}", crate::privacy::PROMPT_NOTE));
     s.push_str("\n\n# Environment\n");
     s.push_str(&format!("- OS: {}\n- Shell: {}\n- Home: {home}\n", os_name(), shell_name()));
     s.push_str(&format!("- Project root: {}\n", env.project.root.display()));
@@ -509,7 +474,7 @@ pub fn system_prompt(env: &Env, summary: Option<&str>) -> String {
         s.push_str(&format!("\n# Directory layout of {} (depth 2, gitignore-aware)\n```\n{}```\n", env.cwd.display(), env.project.tree));
     }
     for (path, body) in &env.project.instructions {
-        s.push_str(&format!("\n# Instructions from {path} (follow them)\n{body}\n"));
+        s.push_str(&format!("\n# Instructions from {path} (follow them)\n{}\n", crate::privacy::redact(body).0));
     }
     if let Some(sum) = summary {
         s.push_str(&format!("\n# Summary of the earlier conversation (older messages were compacted)\n{sum}\n"));
@@ -532,6 +497,7 @@ const SYSTEM_BASE: &str = r#"You are gianni, an expert software engineer and sys
 - If an action is declined by the user, don't retry it; adapt or ask.
 - Don't add comments, docs or files the user didn't ask for. Match the existing code style.
 - Never print secrets. Don't run destructive commands (rm -rf, force push, dropping data) unless the user clearly asked.
+{PRIVACY}
 
 # Answer format
 - Terminal markdown: short paragraphs, bullet lists, fenced code blocks with a language tag. Tables only when they really help.
@@ -609,12 +575,12 @@ mod tests {
     #[test]
     fn redacts_secrets() {
         let s = redact(
-            "export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv && curl -H 'Authorization: Bearer abcdefghijklmnop' https://u:pw@x.com",
+            "export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv && curl -H 'Authorization: Bearer abcdefghijklmnop' https://u:pw12@x.com",
         );
         assert!(!s.contains("abcdefghijklmnopqrstuv"));
         assert!(!s.contains("Bearer abcdefghijklmnop"));
-        assert!(s.contains("u:***@"));
-        assert_eq!(redact("git push --token=abc123"), "git push --token=***");
+        assert!(s.contains("https://u:[REDACTED:"));
+        assert!(!redact("git push --token=abc123").contains("abc123"));
         assert_eq!(redact("ls -la"), "ls -la");
     }
 

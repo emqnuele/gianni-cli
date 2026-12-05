@@ -274,6 +274,27 @@ impl Client {
         &self.base
     }
 
+    /// Model ids of a catalog category in the provider's own order. On
+    /// OpenRouter `?category=programming` is the live usage ranking for code.
+    pub async fn category(&self, category: &str) -> Result<Vec<String>, ApiError> {
+        let res = self
+            .http
+            .get(format!("{}/models?category={category}", self.base))
+            .bearer_auth(&self.key)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| ApiError::Transient(net_error(&e)))?;
+        if !res.status().is_success() {
+            return Err(ApiError::Fatal(format!("HTTP {}", res.status())));
+        }
+        let v: Value = res.json().await.map_err(|e| ApiError::Fatal(e.to_string()))?;
+        Ok(v.get("data")
+            .and_then(|d| d.as_array())
+            .map(|a| a.iter().filter_map(|m| m.get("id").and_then(|i| i.as_str()).map(String::from)).collect())
+            .unwrap_or_default())
+    }
+
     pub async fn models(&self) -> Result<Vec<ModelInfo>, ApiError> {
         let res = self
             .http
