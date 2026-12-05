@@ -1,55 +1,62 @@
 #!/usr/bin/env bash
-set -e
+# gianni installer: downloads a prebuilt binary, falls back to building from source.
+set -euo pipefail
 
-REPO="https://github.com/emqnuele/gianni-cli"
-INSTALL_DIR="$HOME/.gianni-cli"
+REPO="emqnuele/gianni-cli"
+BIN_DIR="${GIANNI_BIN_DIR:-$HOME/.local/bin}"
 
-check_node() {
-  if ! command -v node &>/dev/null; then
-    echo "error: Node.js is required. Install it from https://nodejs.org" >&2
-    exit 1
-  fi
+info() { printf '\033[36m●\033[0m %s\n' "$*"; }
+fail() { printf '\033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
-  local version
-  version=$(node --version | sed 's/v//' | cut -d. -f1)
-  if [ "$version" -lt 18 ]; then
-    echo "error: Node.js 18 or later is required (found $(node --version))" >&2
-    exit 1
-  fi
+detect_target() {
+  local os arch
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64 | amd64) arch="x86_64" ;;
+    arm64 | aarch64) arch="aarch64" ;;
+    *) return 1 ;;
+  esac
+  case "$os" in
+    Linux) echo "${arch}-unknown-linux-gnu" ;;
+    Darwin) echo "${arch}-apple-darwin" ;;
+    *) return 1 ;;
+  esac
 }
 
-check_git() {
-  if ! command -v git &>/dev/null; then
-    echo "error: git is required" >&2
-    exit 1
+install_prebuilt() {
+  local target url tmp
+  target="$(detect_target)" || return 1
+  command -v curl >/dev/null || return 1
+  url="https://github.com/${REPO}/releases/latest/download/gianni-${target}.tar.gz"
+  tmp="$(mktemp -d)"
+  info "scarico gianni per ${target}…"
+  if ! curl -fsSL "$url" -o "$tmp/gianni.tar.gz"; then
+    rm -rf "$tmp"
+    return 1
   fi
+  tar xzf "$tmp/gianni.tar.gz" -C "$tmp"
+  mkdir -p "$BIN_DIR"
+  install -m 755 "$tmp/gianni" "$BIN_DIR/gianni"
+  rm -rf "$tmp"
 }
 
-install() {
-  check_node
-  check_git
-
-  echo "Installing gianni-cli..."
-
-  if [ -d "$INSTALL_DIR" ]; then
-    echo "Updating existing install at $INSTALL_DIR"
-    git -C "$INSTALL_DIR" pull --quiet
-  else
-    git clone --quiet "$REPO" "$INSTALL_DIR"
+install_from_source() {
+  if ! command -v cargo >/dev/null; then
+    fail "nessun binario precompilato per questa piattaforma e Rust non è installato.
+  Installa Rust da https://rustup.rs e rilancia questo script."
   fi
-
-  cd "$INSTALL_DIR"
-  npm install --silent
-  npm run build --silent
-  npm install -g . --silent
-
-  echo ""
-  echo "gianni-cli installed."
-  echo ""
-  echo "Next step: set your OpenRouter API key"
-  echo "  gianni key set sk-or-YOUR_KEY_HERE"
-  echo ""
-  echo "Get a free key at: https://openrouter.ai/keys"
+  info "compilo gianni dai sorgenti (serve circa un minuto)…"
+  cargo install --locked --git "https://github.com/${REPO}" --root "$(dirname "$BIN_DIR")" gianni
 }
 
-install
+if ! install_prebuilt; then
+  install_from_source
+fi
+
+info "gianni installato in $BIN_DIR/gianni"
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ;;
+  *) printf '\n  aggiungi %s al PATH, ad esempio:\n    echo '"'"'export PATH="%s:$PATH"'"'"' >> ~/.%src\n' "$BIN_DIR" "$BIN_DIR" "$(basename "${SHELL:-bash}")" ;;
+esac
+printf '\n  prossimo passo:  \033[1mgianni setup\033[0m   (API key, integrazione shell, permessi)\n\n'
