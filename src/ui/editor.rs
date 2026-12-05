@@ -326,11 +326,7 @@ impl Editor {
             let files = self.files.as_ref().unwrap();
             let mut scored: Vec<(usize, &String)> = files.iter().filter_map(|f| fuzzy(&q, f).map(|s| (s, f))).collect();
             scored.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())));
-            return scored
-                .into_iter()
-                .take(8)
-                .map(|(_, f)| MenuItem { value: f.clone(), label: f.clone(), desc: String::new() })
-                .collect();
+            return scored.into_iter().take(8).map(|(_, f)| MenuItem { value: f.clone(), label: f.clone(), desc: String::new() }).collect();
         }
         vec![]
     }
@@ -348,7 +344,10 @@ impl Editor {
         out.push(rule.clone());
         let prompt = Style::new().fg(theme::ACCENT).bold().paint("›");
         if st.buf.is_empty() {
-            out.push(format!("{prompt} {}", theme::faint(&theme::truncate("Chiedi qualcosa a gianni…  (/ comandi · @ allega file · \\⏎ a capo)", cw))));
+            out.push(format!(
+                "{prompt} {}",
+                theme::faint(&theme::truncate("Chiedi qualcosa a gianni…  (/ comandi · @ allega file · \\⏎ a capo)", cw))
+            ));
         } else {
             for (i, l) in lines[start..end].iter().enumerate() {
                 let text: String = l.iter().collect();

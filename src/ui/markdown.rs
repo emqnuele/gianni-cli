@@ -207,7 +207,9 @@ impl MdStream {
 
         // horizontal rule
         let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
-        if compact.len() >= 3 && (compact.chars().all(|c| c == '-') || compact.chars().all(|c| c == '*') || compact.chars().all(|c| c == '_')) {
+        if compact.len() >= 3
+            && (compact.chars().all(|c| c == '-') || compact.chars().all(|c| c == '*') || compact.chars().all(|c| c == '_'))
+        {
             return vec![theme::faint(&"─".repeat(width.min(72)))];
         }
 
@@ -303,7 +305,11 @@ pub fn inline(s: &str, base: Style) -> Vec<Span> {
                 if let Some(end) = found {
                     flush(&mut buf, &mut out);
                     let inner: String = chars[i + run..end].iter().collect();
-                    let inner = if inner.starts_with(' ') && inner.ends_with(' ') && inner.len() > 2 { inner[1..inner.len() - 1].to_string() } else { inner };
+                    let inner = if inner.starts_with(' ') && inner.ends_with(' ') && inner.len() > 2 {
+                        inner[1..inner.len() - 1].to_string()
+                    } else {
+                        inner
+                    };
                     let mut st = base;
                     st.fg = Some(theme::CODE);
                     st.italic = false;
@@ -503,9 +509,8 @@ fn render_table(rows: &[String], max_width: usize) -> Vec<String> {
         let t = t.strip_suffix('|').unwrap_or(t);
         t.split('|').map(|c| c.trim().to_string()).collect()
     };
-    let is_sep = |cells: &[String]| {
-        !cells.is_empty() && cells.iter().all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
-    };
+    let is_sep =
+        |cells: &[String]| !cells.is_empty() && cells.iter().all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')));
     let mut parsed: Vec<Vec<String>> = Vec::new();
     let mut header_rows = 0;
     for r in rows {
@@ -533,9 +538,8 @@ fn render_table(rows: &[String], max_width: usize) -> Vec<String> {
                 .collect()
         })
         .collect();
-    let mut widths: Vec<usize> = (0..ncols)
-        .map(|ci| rendered.iter().map(|r| theme::visible_width(&r[ci])).max().unwrap_or(0).max(1))
-        .collect();
+    let mut widths: Vec<usize> =
+        (0..ncols).map(|ci| rendered.iter().map(|r| theme::visible_width(&r[ci])).max().unwrap_or(0).max(1)).collect();
     let overhead = ncols * 3 + 1;
     let fits = widths.iter().sum::<usize>() + overhead <= max_width;
     if !fits {

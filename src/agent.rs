@@ -178,10 +178,12 @@ impl Agent {
         }
 
         let first_turn = self.session.messages.is_empty();
-        let (ctx_block, seen) = context::turn_context(self.cwd(), self.cfg.history_lines, self.session.shell_seen, first_turn, self.include_history).await;
+        let (ctx_block, seen) =
+            context::turn_context(self.cwd(), self.cfg.history_lines, self.session.shell_seen, first_turn, self.include_history).await;
         self.session.shell_seen = seen;
         let attachments = attachments(input, stdin.as_deref(), self.cwd());
-        let content = if attachments.is_empty() { format!("{ctx_block}\n\n{input}") } else { format!("{ctx_block}\n\n{attachments}\n\n{input}") };
+        let content =
+            if attachments.is_empty() { format!("{ctx_block}\n\n{input}") } else { format!("{ctx_block}\n\n{attachments}\n\n{input}") };
         if self.session.title.is_none() {
             self.session.title = Some(theme::truncate(input.lines().next().unwrap_or(""), 80));
         }
@@ -266,7 +268,11 @@ impl Agent {
                     return Outcome::Interrupted;
                 }
                 Some(Err(ApiError::NoTools(msg))) if self.tools_enabled => {
-                    ui::warn(&format!("il modello {} non supporta gli strumenti: rispondo senza ({})", self.cfg.model, theme::truncate(&msg, 80)));
+                    ui::warn(&format!(
+                        "il modello {} non supporta gli strumenti: rispondo senza ({})",
+                        self.cfg.model,
+                        theme::truncate(&msg, 80)
+                    ));
                     self.tools_enabled = false;
                     continue;
                 }
@@ -347,7 +353,22 @@ impl Agent {
                 serde_json::from_str::<Value>(a).map_err(|e| format!("invalid JSON arguments ({e}); re-send the call with valid JSON"))
             })
             .collect();
-        let known = |name: &str| matches!(name, "read_file" | "list_dir" | "find_files" | "grep" | "write_file" | "edit_file" | "run_command" | "run_code" | "fetch_url" | "web_search" | "todo_write");
+        let known = |name: &str| {
+            matches!(
+                name,
+                "read_file"
+                    | "list_dir"
+                    | "find_files"
+                    | "grep"
+                    | "write_file"
+                    | "edit_file"
+                    | "run_command"
+                    | "run_code"
+                    | "fetch_url"
+                    | "web_search"
+                    | "todo_write"
+            )
+        };
 
         let mut outcome = ToolsOutcome::Continue;
         let mut i = 0;
@@ -433,7 +454,8 @@ impl Agent {
                 Decision::Deny(why) => {
                     ui::tool_header(&title, &detail);
                     ui::tool_result(false, &why, &[]);
-                    results[i] = Some(format!("Denied by permission policy: {why}. Do not retry; tell the user what you would do instead."));
+                    results[i] =
+                        Some(format!("Denied by permission policy: {why}. Do not retry; tell the user what you would do instead."));
                     i += 1;
                     continue;
                 }
@@ -641,10 +663,16 @@ impl Agent {
                         transcript.push_str(&format!("ASSISTANT: {}\n\n", m.content));
                     }
                     for c in m.tool_calls.iter().flatten() {
-                        transcript.push_str(&format!("ASSISTANT called {}({})\n", c.function.name, theme::truncate(&c.function.arguments, 400)));
+                        transcript.push_str(&format!(
+                            "ASSISTANT called {}({})\n",
+                            c.function.name,
+                            theme::truncate(&c.function.arguments, 400)
+                        ));
                     }
                 }
-                _ => transcript.push_str(&format!("RESULT ({}): {}\n\n", m.name.as_deref().unwrap_or("tool"), tools::clip(&m.content, 1500))),
+                _ => {
+                    transcript.push_str(&format!("RESULT ({}): {}\n\n", m.name.as_deref().unwrap_or("tool"), tools::clip(&m.content, 1500)))
+                }
             }
         }
         let max_chars = self.context_len() * 3;
@@ -757,7 +785,9 @@ pub fn attachments(input: &str, stdin: Option<&str>, cwd: &Path) -> String {
             continue;
         }
         match std::fs::read(&p) {
-            Ok(b) if b.iter().take(8192).any(|x| *x == 0) => out.push_str(&format!("<file path=\"{shown}\">(binary, {} bytes)</file>\n", b.len())),
+            Ok(b) if b.iter().take(8192).any(|x| *x == 0) => {
+                out.push_str(&format!("<file path=\"{shown}\">(binary, {} bytes)</file>\n", b.len()))
+            }
             Ok(b) => {
                 let s = String::from_utf8_lossy(&b);
                 out.push_str(&format!("<file path=\"{shown}\">\n{}\n</file>\n", tools::clip(&s, 60_000)));

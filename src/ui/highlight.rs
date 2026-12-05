@@ -17,10 +17,8 @@ fn assets() -> &'static Assets {
     ASSETS.get_or_init(|| {
         let syntaxes = SyntaxSet::load_defaults_newlines();
         let mut themes = ThemeSet::load_defaults();
-        let theme = themes
-            .themes
-            .remove("base16-ocean.dark")
-            .unwrap_or_else(|| themes.themes.into_values().next().expect("syntect ships themes"));
+        let theme =
+            themes.themes.remove("base16-ocean.dark").unwrap_or_else(|| themes.themes.into_values().next().expect("syntect ships themes"));
         Assets { syntaxes, theme }
     })
 }

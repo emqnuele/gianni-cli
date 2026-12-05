@@ -163,7 +163,8 @@ fn finish(r: RunResult, timeout: Duration) -> Output {
         let ls: Vec<&str> = r.output.trim_end().lines().filter(|l| !l.trim().is_empty()).collect();
         let n = ls.len();
         let take = if r.code == Some(0) { 3 } else { 8 };
-        let mut p: Vec<String> = ls.iter().skip(n.saturating_sub(take)).map(|l| theme::faint(&theme::truncate(l, theme::width().saturating_sub(8)))).collect();
+        let mut p: Vec<String> =
+            ls.iter().skip(n.saturating_sub(take)).map(|l| theme::faint(&theme::truncate(l, theme::width().saturating_sub(8)))).collect();
         if n > take {
             p.insert(0, theme::faint(&format!("… {} righe sopra", n - take)));
         }

@@ -61,14 +61,24 @@ fn mock(responses: Vec<String>) -> (String, Arc<Mutex<Vec<serde_json::Value>>>) 
             }
             if first.starts_with("GET") {
                 let b = r#"{"data":[]}"#;
-                let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).as_bytes());
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                        b.len()
+                    )
+                    .as_bytes(),
+                );
                 continue;
             }
             let mut body = vec![0; len];
             reader.read_exact(&mut body).unwrap();
             seen2.lock().unwrap().push(serde_json::from_slice(&body).unwrap_or_default());
             let payload = responses.next().unwrap_or_else(|| text_reply("fine"));
-            let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                payload.len(),
+                payload
+            );
             let _ = stream.write_all(resp.as_bytes());
         }
     });

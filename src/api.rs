@@ -80,7 +80,9 @@ impl Client {
                     on(Event::Retry { attempt, wait, why: &why });
                     tokio::time::sleep(wait).await;
                 }
-                Err(ApiError::Transient(why)) => return Err(ApiError::Fatal(format!("rete non disponibile dopo {attempt} tentativi: {why}"))),
+                Err(ApiError::Transient(why)) => {
+                    return Err(ApiError::Fatal(format!("rete non disponibile dopo {attempt} tentativi: {why}")))
+                }
                 other => return other,
             }
         }
@@ -172,7 +174,8 @@ impl Client {
         }
         let Some(delta) = choice.get("delta") else { return Ok(false) };
         let mut got = false;
-        if let Some(r) = delta.get("reasoning").and_then(|r| r.as_str()).or_else(|| delta.get("reasoning_content").and_then(|r| r.as_str())) {
+        if let Some(r) = delta.get("reasoning").and_then(|r| r.as_str()).or_else(|| delta.get("reasoning_content").and_then(|r| r.as_str()))
+        {
             if !r.is_empty() {
                 reply.reasoning.push_str(r);
                 on(Event::Reasoning(r));
@@ -232,7 +235,13 @@ impl Client {
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "usage": {"include": true},
         });
-        let res = self.post("/chat/completions").json(&body).timeout(Duration::from_secs(180)).send().await.map_err(|e| ApiError::Transient(net_error(&e)))?;
+        let res = self
+            .post("/chat/completions")
+            .json(&body)
+            .timeout(Duration::from_secs(180))
+            .send()
+            .await
+            .map_err(|e| ApiError::Transient(net_error(&e)))?;
         let status = res.status();
         let text = res.text().await.map_err(|e| ApiError::Transient(net_error(&e)))?;
         if !status.is_success() {
@@ -261,7 +270,11 @@ impl Client {
         Ok(list
             .iter()
             .filter_map(|m| {
-                let price = |k: &str| m.pointer(&format!("/pricing/{k}")).and_then(|p| p.as_str().map(|s| s.parse().unwrap_or(0.0)).or(p.as_f64())).unwrap_or(0.0);
+                let price = |k: &str| {
+                    m.pointer(&format!("/pricing/{k}"))
+                        .and_then(|p| p.as_str().map(|s| s.parse().unwrap_or(0.0)).or(p.as_f64()))
+                        .unwrap_or(0.0)
+                };
                 Some(ModelInfo {
                     id: m.get("id")?.as_str()?.to_string(),
                     name: m.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string(),
@@ -314,7 +327,9 @@ fn merge_reasoning_detail(list: &mut Vec<Value>, d: &Value) {
             if let Value::Object(new) = d {
                 for (k, v) in new {
                     match (obj.get_mut(k), v) {
-                        (Some(Value::String(old)), Value::String(add)) if matches!(k.as_str(), "text" | "summary" | "data") => old.push_str(add),
+                        (Some(Value::String(old)), Value::String(add)) if matches!(k.as_str(), "text" | "summary" | "data") => {
+                            old.push_str(add)
+                        }
                         (_, v) if !v.is_null() => {
                             obj.insert(k.clone(), v.clone());
                         }
@@ -348,20 +363,30 @@ fn classify(status: u16, text: &str, body: &Value) -> ApiError {
         .ok()
         .and_then(|v| {
             let m = v.pointer("/error/message").and_then(|m| m.as_str())?.to_string();
-            let raw = v.pointer("/error/metadata/raw").and_then(|r| r.as_str()).map(|r| format!(" ({})", crate::ui::theme::truncate(r, 200))).unwrap_or_default();
+            let raw = v
+                .pointer("/error/metadata/raw")
+                .and_then(|r| r.as_str())
+                .map(|r| format!(" ({})", crate::ui::theme::truncate(r, 200)))
+                .unwrap_or_default();
             Some(format!("{m}{raw}"))
         })
         .unwrap_or_else(|| crate::ui::theme::truncate(text.trim(), 300));
     let model = body.get("model").and_then(|m| m.as_str()).unwrap_or("?");
     let lower = msg.to_lowercase();
-    if body.get("tools").is_some() && (lower.contains("tool use") || lower.contains("tools") && lower.contains("support") || lower.contains("function calling")) {
+    if body.get("tools").is_some()
+        && (lower.contains("tool use") || lower.contains("tools") && lower.contains("support") || lower.contains("function calling"))
+    {
         return ApiError::NoTools(msg);
     }
     match status {
         401 => ApiError::Fatal(format!("API key non valida o scaduta ({msg}).\n  imposta una nuova chiave con: gianni key set")),
-        402 => ApiError::Fatal(format!("credito esaurito sul provider ({msg}).\n  ricarica su https://openrouter.ai/settings/credits oppure usa un modello :free")),
+        402 => ApiError::Fatal(format!(
+            "credito esaurito sul provider ({msg}).\n  ricarica su https://openrouter.ai/settings/credits oppure usa un modello :free"
+        )),
         403 => ApiError::Fatal(format!("richiesta rifiutata dal provider: {msg}")),
-        404 => ApiError::Fatal(format!("modello `{model}` non trovato o non disponibile: {msg}\n  cerca un modello con: gianni model search <nome>")),
+        404 => ApiError::Fatal(format!(
+            "modello `{model}` non trovato o non disponibile: {msg}\n  cerca un modello con: gianni model search <nome>"
+        )),
         400 if lower.contains("context") || lower.contains("too long") || lower.contains("maximum") => {
             ApiError::Fatal(format!("conversazione troppo lunga per il modello: {msg}\n  usa /compact o /clear"))
         }

@@ -20,7 +20,11 @@ fn is_binary(bytes: &[u8]) -> bool {
 }
 
 pub fn read_file(args: &Value, ctx: &Ctx) -> Output {
-    let mut paths: Vec<String> = args.get("paths").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let mut paths: Vec<String> = args
+        .get("paths")
+        .and_then(|p| p.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
     if paths.is_empty() {
         let p = str_arg(args, "path");
         if p.is_empty() {
@@ -87,7 +91,11 @@ fn read_one(target: &Path, offset: usize, limit: usize, budget: usize) -> Result
     let mut n = 0;
     let width = (offset + limit).min(total).to_string().len().max(4);
     for (i, line) in text.lines().enumerate().skip(offset - 1).take(limit) {
-        let line = if line.len() > MAX_LINE_CHARS { format!("{}… [line truncated]", &line[..super::floor(line, MAX_LINE_CHARS)]) } else { line.to_string() };
+        let line = if line.len() > MAX_LINE_CHARS {
+            format!("{}… [line truncated]", &line[..super::floor(line, MAX_LINE_CHARS)])
+        } else {
+            line.to_string()
+        };
         out.push_str(&format!("{:>width$}\t{}\n", i + 1, line));
         n += 1;
         if out.len() > budget {
@@ -374,7 +382,11 @@ pub fn apply_edits(content: &str, edits: &[Edit]) -> Result<String, String> {
         if e.old == e.new {
             return Err(format!("edit {n}: old_string and new_string are identical"));
         }
-        let (old, new) = if crlf && !e.old.contains("\r\n") { (e.old.replace('\n', "\r\n"), e.new.replace('\n', "\r\n")) } else { (e.old.clone(), e.new.clone()) };
+        let (old, new) = if crlf && !e.old.contains("\r\n") {
+            (e.old.replace('\n', "\r\n"), e.new.replace('\n', "\r\n"))
+        } else {
+            (e.old.clone(), e.new.clone())
+        };
         let count = text.matches(&old).count();
         if count == 0 {
             // help the model: point at the closest line
@@ -391,7 +403,9 @@ pub fn apply_edits(content: &str, edits: &[Edit]) -> Result<String, String> {
             return Err(format!("edit {n}: old_string not found in file.{hint}"));
         }
         if count > 1 && !e.all {
-            return Err(format!("edit {n}: old_string matches {count} places; add more surrounding context to make it unique, or set replace_all"));
+            return Err(format!(
+                "edit {n}: old_string matches {count} places; add more surrounding context to make it unique, or set replace_all"
+            ));
         }
         text = if e.all { text.replace(&old, &new) } else { text.replacen(&old, &new, 1) };
     }
@@ -552,13 +566,7 @@ mod tests {
     fn write_edit_undo_roundtrip() {
         let dir = std::env::temp_dir().join(format!("gianni-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ctx = Ctx {
-            cwd: dir.clone(),
-            turn: 1,
-            checkpoints: Default::default(),
-            todos: Default::default(),
-            live: false,
-        };
+        let ctx = Ctx { cwd: dir.clone(), turn: 1, checkpoints: Default::default(), todos: Default::default(), live: false };
         let w = write_file(&serde_json::json!({"path": "a.txt", "content": "hello\nworld\n"}), &ctx);
         assert!(w.ok);
         let ed = edit_file(&serde_json::json!({"path": "a.txt", "edits": [{"old_string": "world", "new_string": "gianni"}]}), &ctx);

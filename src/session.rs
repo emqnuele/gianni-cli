@@ -49,7 +49,14 @@ pub struct Message {
 
 impl Message {
     pub fn user(content: impl Into<String>) -> Self {
-        Message { role: "user".into(), content: content.into(), tool_calls: None, tool_call_id: None, name: None, reasoning_details: vec![] }
+        Message {
+            role: "user".into(),
+            content: content.into(),
+            tool_calls: None,
+            tool_call_id: None,
+            name: None,
+            reasoning_details: vec![],
+        }
     }
     pub fn assistant(content: impl Into<String>) -> Self {
         Message { role: "assistant".into(), ..Message::user(content) }
@@ -251,7 +258,12 @@ impl Session {
             i += 1;
             if m.role == "tool" {
                 // orphan tool result: drop unless the previous assistant asked for it
-                let wanted = fixed.iter().rev().find(|x| x.role == "assistant").and_then(|a| a.tool_calls.as_ref()).is_some_and(|tc| tc.iter().any(|t| Some(&t.id) == m.tool_call_id.as_ref()));
+                let wanted = fixed
+                    .iter()
+                    .rev()
+                    .find(|x| x.role == "assistant")
+                    .and_then(|a| a.tool_calls.as_ref())
+                    .is_some_and(|tc| tc.iter().any(|t| Some(&t.id) == m.tool_call_id.as_ref()));
                 if wanted {
                     fixed.push(m);
                 }
@@ -288,9 +300,7 @@ impl Session {
 /// Delete sessions untouched for two weeks (at most once a day).
 fn cleanup() {
     let marker = config::path("sessions/.cleanup");
-    let fresh = std::fs::metadata(&marker)
-        .and_then(|m| m.modified())
-        .is_ok_and(|t| t.elapsed().unwrap_or_default().as_secs() < 86_400);
+    let fresh = std::fs::metadata(&marker).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default().as_secs() < 86_400);
     if fresh {
         return;
     }
@@ -319,8 +329,16 @@ mod tests {
         s.messages.push(Message::user("hi"));
         let mut a = Message::assistant("");
         a.tool_calls = Some(vec![
-            ToolCall { id: "1".into(), kind: "function".into(), function: FunctionCall { name: "read_file".into(), arguments: "{}".into() } },
-            ToolCall { id: "2".into(), kind: "function".into(), function: FunctionCall { name: "read_file".into(), arguments: "{}".into() } },
+            ToolCall {
+                id: "1".into(),
+                kind: "function".into(),
+                function: FunctionCall { name: "read_file".into(), arguments: "{}".into() },
+            },
+            ToolCall {
+                id: "2".into(),
+                kind: "function".into(),
+                function: FunctionCall { name: "read_file".into(), arguments: "{}".into() },
+            },
         ]);
         s.messages.push(a);
         s.messages.push(Message::tool("1", "read_file", "ok"));

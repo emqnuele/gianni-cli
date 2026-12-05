@@ -15,16 +15,109 @@ use std::sync::OnceLock;
 
 /// Read-only commands that never need confirmation.
 pub const DEFAULT_SAFE: &[&str] = &[
-    "ls", "pwd", "cat", "head", "tail", "wc", "echo", "printf", "which", "whoami", "date", "uname", "file", "stat",
-    "du", "df", "tree", "grep", "egrep", "rg", "ag", "fd", "sort", "uniq", "cut", "tr", "jq", "yq", "diff", "cmp",
-    "basename", "dirname", "realpath", "readlink", "type", "command -v", "id", "hostname", "uptime", "free", "ps",
-    "env", "printenv", "nproc", "md5sum", "sha1sum", "sha256sum", "shasum", "column", "nl", "less", "true", "false",
-    "test", "find", "sed", "git status", "git log", "git diff", "git show", "git branch", "git remote", "git rev-parse",
-    "git blame", "git ls-files", "git describe", "git tag", "git shortlog", "git stash list", "git config --get",
-    "node --version", "node -v", "npm --version", "npm ls", "npm list", "npm view", "npm outdated", "pnpm list",
-    "yarn list", "python --version", "python3 --version", "pip list", "pip show", "pip3 list", "cargo --version",
-    "cargo tree", "rustc --version", "go version", "go env", "go list", "java -version", "docker ps", "docker images",
-    "kubectl get", "kubectl describe", "lsof", "whereis", "man", "tldr", "xxd", "hexdump", "od", "strings",
+    "ls",
+    "pwd",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "echo",
+    "printf",
+    "which",
+    "whoami",
+    "date",
+    "uname",
+    "file",
+    "stat",
+    "du",
+    "df",
+    "tree",
+    "grep",
+    "egrep",
+    "rg",
+    "ag",
+    "fd",
+    "sort",
+    "uniq",
+    "cut",
+    "tr",
+    "jq",
+    "yq",
+    "diff",
+    "cmp",
+    "basename",
+    "dirname",
+    "realpath",
+    "readlink",
+    "type",
+    "command -v",
+    "id",
+    "hostname",
+    "uptime",
+    "free",
+    "ps",
+    "env",
+    "printenv",
+    "nproc",
+    "md5sum",
+    "sha1sum",
+    "sha256sum",
+    "shasum",
+    "column",
+    "nl",
+    "less",
+    "true",
+    "false",
+    "test",
+    "find",
+    "sed",
+    "git status",
+    "git log",
+    "git diff",
+    "git show",
+    "git branch",
+    "git remote",
+    "git rev-parse",
+    "git blame",
+    "git ls-files",
+    "git describe",
+    "git tag",
+    "git shortlog",
+    "git stash list",
+    "git config --get",
+    "node --version",
+    "node -v",
+    "npm --version",
+    "npm ls",
+    "npm list",
+    "npm view",
+    "npm outdated",
+    "pnpm list",
+    "yarn list",
+    "python --version",
+    "python3 --version",
+    "pip list",
+    "pip show",
+    "pip3 list",
+    "cargo --version",
+    "cargo tree",
+    "rustc --version",
+    "go version",
+    "go env",
+    "go list",
+    "java -version",
+    "docker ps",
+    "docker images",
+    "kubectl get",
+    "kubectl describe",
+    "lsof",
+    "whereis",
+    "man",
+    "tldr",
+    "xxd",
+    "hexdump",
+    "od",
+    "strings",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -134,17 +227,17 @@ impl Policy {
             return Decision::Allow;
         }
         match self.mode {
-            Mode::ReadOnly => Decision::Deny(
-                "modalità sola lettura: posso eseguire solo comandi di lettura (ls, cat, git log, grep, ...)".into(),
-            ),
+            Mode::ReadOnly => {
+                Decision::Deny("modalità sola lettura: posso eseguire solo comandi di lettura (ls, cat, git log, grep, ...)".into())
+            }
             Mode::Auto => Decision::Allow,
             Mode::Ask | Mode::Edits => {
                 let approved = !analysis.segments.is_empty()
                     && analysis.simple
-                    && analysis.segments.iter().all(|s| {
-                        self.segment_safe(s)
-                            || rules.iter().any(|r| matches!(r, Rule::Command(p) if prefix_matches(s, p)))
-                    });
+                    && analysis
+                        .segments
+                        .iter()
+                        .all(|s| self.segment_safe(s) || rules.iter().any(|r| matches!(r, Rule::Command(p) if prefix_matches(s, p))));
                 if approved {
                     Decision::Allow
                 } else {
@@ -161,8 +254,12 @@ impl Policy {
         match *first {
             "find" if words.iter().any(|w| matches!(*w, "-exec" | "-execdir" | "-delete" | "-ok" | "-fprint" | "-fls")) => return false,
             "sed" if words.iter().any(|w| w.starts_with("-i") || *w == "--in-place") => return false,
-            "git" if words.get(1) == Some(&"branch") && words.iter().any(|w| matches!(*w, "-d" | "-D" | "-m" | "-M" | "--delete")) => return false,
-            "git" if words.get(1) == Some(&"tag") && words.len() > 2 && !words.iter().any(|w| *w == "-l" || *w == "--list") => return false,
+            "git" if words.get(1) == Some(&"branch") && words.iter().any(|w| matches!(*w, "-d" | "-D" | "-m" | "-M" | "--delete")) => {
+                return false
+            }
+            "git" if words.get(1) == Some(&"tag") && words.len() > 2 && !words.iter().any(|w| *w == "-l" || *w == "--list") => {
+                return false
+            }
             "git" if words.get(1) == Some(&"remote") && words.len() > 2 && words[2] != "-v" && words[2] != "show" => return false,
             "env" | "printenv" if words.len() > 1 && !words[1].starts_with('-') && words[1].contains('=') => return false,
             "env" if words.len() > 1 && !words[1].contains('=') && !words[1].starts_with('-') => return false,
@@ -215,9 +312,36 @@ fn command_prefix(seg: &str) -> String {
     let Some(first) = words.first() else { return String::new() };
     let two = matches!(
         *first,
-        "git" | "npm" | "pnpm" | "yarn" | "bun" | "cargo" | "go" | "docker" | "kubectl" | "pip" | "pip3" | "uv"
-            | "poetry" | "make" | "just" | "deno" | "npx" | "dotnet" | "mvn" | "gradle" | "./gradlew" | "brew"
-            | "apt" | "systemctl" | "composer" | "mix" | "swift" | "flutter" | "terraform" | "gh"
+        "git"
+            | "npm"
+            | "pnpm"
+            | "yarn"
+            | "bun"
+            | "cargo"
+            | "go"
+            | "docker"
+            | "kubectl"
+            | "pip"
+            | "pip3"
+            | "uv"
+            | "poetry"
+            | "make"
+            | "just"
+            | "deno"
+            | "npx"
+            | "dotnet"
+            | "mvn"
+            | "gradle"
+            | "./gradlew"
+            | "brew"
+            | "apt"
+            | "systemctl"
+            | "composer"
+            | "mix"
+            | "swift"
+            | "flutter"
+            | "terraform"
+            | "gh"
     );
     if two && words.len() > 1 && !words[1].starts_with('-') {
         format!("{} {}", first, words[1])
@@ -335,7 +459,9 @@ pub fn analyze(cmd: &str) -> Analysis {
 
 fn is_assignment(w: &str) -> bool {
     match w.split_once('=') {
-        Some((k, _)) => !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !k.starts_with(|c: char| c.is_ascii_digit()),
+        Some((k, _)) => {
+            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !k.starts_with(|c: char| c.is_ascii_digit())
+        }
         None => false,
     }
 }
@@ -347,7 +473,10 @@ pub fn dangerous(cmd: &str) -> Option<String> {
     let rules = DANGER.get_or_init(|| {
         let r = |p: &str| Regex::new(p).expect("valid danger regex");
         vec![
-            (r(r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rRf][a-zA-Z]*\s+(.*\s)?(/|~|~/|\$HOME|/\*|\*|\.|\.\.|/[a-z]+)/?(\s|$)"), "cancellazione ricorsiva di una cartella di sistema/home"),
+            (
+                r(r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rRf][a-zA-Z]*\s+(.*\s)?(/|~|~/|\$HOME|/\*|\*|\.|\.\.|/[a-z]+)/?(\s|$)"),
+                "cancellazione ricorsiva di una cartella di sistema/home",
+            ),
             (r(r"\bsudo\b|\bdoas\b"), "richiede privilegi di root"),
             (r(r"\bmkfs(\.\w+)?\b|\bfdisk\b|\bparted\b|\bwipefs\b"), "formatta/partiziona dischi"),
             (r(r"\bdd\b.*\bof=/dev/"), "scrive direttamente su un dispositivo"),
@@ -382,7 +511,9 @@ fn sensitive_path(path: &str, cwd: &Path) -> Option<String> {
         }
     }
     let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if matches!(name, ".bashrc" | ".zshrc" | ".profile" | ".bash_profile" | ".zprofile" | "config.fish") && p.parent() == Some(home.as_path()) {
+    if matches!(name, ".bashrc" | ".zshrc" | ".profile" | ".bash_profile" | ".zprofile" | "config.fish")
+        && p.parent() == Some(home.as_path())
+    {
         return Some("modifica la configurazione della shell".into());
     }
     if s.starts_with("/etc/") || s.starts_with("/usr/") || s.starts_with("/bin/") || s.starts_with("/System/") {

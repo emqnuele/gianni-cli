@@ -39,7 +39,12 @@ impl Output {
     }
     pub fn err(msg: impl Into<String>) -> Self {
         let m: String = msg.into();
-        Output { ok: false, summary: crate::ui::theme::truncate(m.lines().next().unwrap_or(""), 120), content: format!("Error: {m}"), preview: vec![] }
+        Output {
+            ok: false,
+            summary: crate::ui::theme::truncate(m.lines().next().unwrap_or(""), 120),
+            content: format!("Error: {m}"),
+            preview: vec![],
+        }
     }
     pub fn with_preview(mut self, p: Vec<String>) -> Self {
         self.preview = p;
@@ -132,7 +137,10 @@ pub fn describe(name: &str, args: &Value, cwd: &Path) -> (String, String) {
     };
     match name {
         "read_file" => {
-            let paths = args.get("paths").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| display_path(cwd, &resolve(cwd, x))).collect::<Vec<_>>().join(", "));
+            let paths = args
+                .get("paths")
+                .and_then(|p| p.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| display_path(cwd, &resolve(cwd, x))).collect::<Vec<_>>().join(", "));
             let range = match (args.get("offset").and_then(|v| v.as_u64()), args.get("limit").and_then(|v| v.as_u64())) {
                 (Some(o), Some(l)) => format!(" :{o}-{}", o + l),
                 (Some(o), None) => format!(" :{o}-"),
@@ -144,7 +152,10 @@ pub fn describe(name: &str, args: &Value, cwd: &Path) -> (String, String) {
         "find_files" => ("Cerco file".into(), format!("{} in {}", s("pattern"), path("path"))),
         "grep" => {
             let g = s("glob");
-            ("Cerco".into(), format!("/{}/ in {}{}", s("pattern"), path("path"), if g.is_empty() { String::new() } else { format!(" ({g})") }))
+            (
+                "Cerco".into(),
+                format!("/{}/ in {}{}", s("pattern"), path("path"), if g.is_empty() { String::new() } else { format!(" ({g})") }),
+            )
         }
         "write_file" => ("Scrivo".into(), path("path")),
         "edit_file" => {
@@ -157,7 +168,15 @@ pub fn describe(name: &str, args: &Value, cwd: &Path) -> (String, String) {
         }
         "run_code" => {
             let code = s("code");
-            let first = code.lines().find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#') && !l.trim_start().starts_with("//") && !l.trim_start().starts_with("import ")).unwrap_or("");
+            let first = code
+                .lines()
+                .find(|l| {
+                    !l.trim().is_empty()
+                        && !l.trim_start().starts_with('#')
+                        && !l.trim_start().starts_with("//")
+                        && !l.trim_start().starts_with("import ")
+                })
+                .unwrap_or("");
             (format!("Script {}", s("language")), format!("{} righe · {}", code.lines().count(), first.trim()))
         }
         "fetch_url" => ("Scarico".into(), s("url")),
@@ -177,7 +196,8 @@ pub fn approval_preview(name: &str, args: &Value, cwd: &Path) -> Vec<String> {
             let mut hl = crate::ui::highlight::Highlighter::for_lang(lang);
             let width = crate::ui::theme::width().saturating_sub(8);
             let total = code.lines().count();
-            let mut out: Vec<String> = code.lines().take(24).map(|l| hl.line(&crate::ui::theme::truncate(&l.replace('\t', "    "), width), None)).collect();
+            let mut out: Vec<String> =
+                code.lines().take(24).map(|l| hl.line(&crate::ui::theme::truncate(&l.replace('\t', "    "), width), None)).collect();
             if total > 24 {
                 out.push(crate::ui::theme::faint(&format!("… altre {} righe", total - 24)));
             }
@@ -186,7 +206,8 @@ pub fn approval_preview(name: &str, args: &Value, cwd: &Path) -> Vec<String> {
         "run_command" => {
             let cmd = args.get("command").and_then(|c| c.as_str()).unwrap_or("");
             let mut hl = crate::ui::highlight::Highlighter::for_lang("bash");
-            let mut out: Vec<String> = cmd.lines().take(12).map(|l| format!("{} {}", crate::ui::theme::faint("$"), hl.line(l, None))).collect();
+            let mut out: Vec<String> =
+                cmd.lines().take(12).map(|l| format!("{} {}", crate::ui::theme::faint("$"), hl.line(l, None))).collect();
             if let Some(c) = args.get("cwd").and_then(|c| c.as_str()) {
                 out.push(crate::ui::theme::faint(&format!("in {c}")));
             }

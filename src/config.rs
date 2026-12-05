@@ -146,10 +146,7 @@ impl Config {
     }
 
     pub fn load() -> Config {
-        let mut cfg: Config = std::fs::read_to_string(Self::file())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let mut cfg: Config = std::fs::read_to_string(Self::file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         if cfg.model.trim().is_empty() {
             cfg.model = DEFAULT_MODEL.into();
         }

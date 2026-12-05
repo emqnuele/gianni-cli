@@ -112,7 +112,9 @@ pub fn project(cwd: &Path) -> Project {
             let scripts: Vec<String> = v
                 .get("scripts")
                 .and_then(|s| s.as_object())
-                .map(|o| o.iter().take(20).map(|(k, v)| format!("{k}: {}", crate::ui::theme::truncate(v.as_str().unwrap_or(""), 60))).collect())
+                .map(|o| {
+                    o.iter().take(20).map(|(k, v)| format!("{k}: {}", crate::ui::theme::truncate(v.as_str().unwrap_or(""), 60))).collect()
+                })
                 .unwrap_or_default();
             let deps: Vec<String> = ["dependencies", "devDependencies"]
                 .iter()
@@ -130,7 +132,8 @@ pub fn project(cwd: &Path) -> Project {
         }
     }
     if let Some(c) = read("Cargo.toml") {
-        let name = c.lines().find_map(|l| l.trim().strip_prefix("name").map(|r| r.trim_start_matches([' ', '=']).trim_matches('"').to_string()));
+        let name =
+            c.lines().find_map(|l| l.trim().strip_prefix("name").map(|r| r.trim_start_matches([' ', '=']).trim_matches('"').to_string()));
         let ws = c.contains("[workspace]");
         summary.push(format!("Rust {} `{}`", if ws { "workspace" } else { "crate" }, name.unwrap_or_default()));
     }
@@ -214,7 +217,9 @@ pub fn tree(dir: &Path, depth: usize, max: usize) -> String {
     let mut entries: Vec<(PathBuf, bool)> = ignore::WalkBuilder::new(dir)
         .max_depth(Some(depth))
         .hidden(false)
-        .filter_entry(|e| !matches!(e.file_name().to_str(), Some(".git" | "node_modules" | "target" | ".venv" | "__pycache__" | ".next" | "dist")))
+        .filter_entry(|e| {
+            !matches!(e.file_name().to_str(), Some(".git" | "node_modules" | "target" | ".venv" | "__pycache__" | ".next" | "dist"))
+        })
         .build()
         .flatten()
         .filter(|e| e.depth() > 0)
@@ -266,18 +271,31 @@ pub fn which(bin: &str) -> Option<PathBuf> {
 }
 
 pub fn shell_name() -> String {
-    std::env::var("SHELL").ok().and_then(|s| s.rsplit('/').next().map(String::from)).unwrap_or_else(|| if cfg!(windows) { "powershell".into() } else { "sh".into() })
+    std::env::var("SHELL").ok().and_then(|s| s.rsplit('/').next().map(String::from)).unwrap_or_else(|| {
+        if cfg!(windows) {
+            "powershell".into()
+        } else {
+            "sh".into()
+        }
+    })
 }
 
 fn os_name() -> String {
     #[cfg(target_os = "macos")]
     {
-        let v = std::process::Command::new("sw_vers").arg("-productVersion").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        let v = std::process::Command::new("sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
         format!("macOS {v} ({})", std::env::consts::ARCH)
     }
     #[cfg(target_os = "linux")]
     {
-        let pretty = std::fs::read_to_string("/etc/os-release").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_string())));
+        let pretty = std::fs::read_to_string("/etc/os-release")
+            .ok()
+            .and_then(|s| s.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_string())));
         let wsl = std::fs::read_to_string("/proc/version").map(|v| v.to_lowercase().contains("microsoft")).unwrap_or(false);
         format!("{}{} ({})", pretty.unwrap_or_else(|| "Linux".into()), if wsl { " on WSL" } else { "" }, std::env::consts::ARCH)
     }
@@ -365,7 +383,11 @@ fn history_file_commands(max: usize) -> Vec<ShellCmd> {
     let cmds = match kind {
         "zsh" => parse_zsh(&text),
         "fish" => parse_fish(&text),
-        _ => text.lines().filter(|l| !l.starts_with('#') || l.len() < 2 || !l[1..].chars().all(|c| c.is_ascii_digit())).map(|l| l.trim().to_string()).collect(),
+        _ => text
+            .lines()
+            .filter(|l| !l.starts_with('#') || l.len() < 2 || !l[1..].chars().all(|c| c.is_ascii_digit()))
+            .map(|l| l.trim().to_string())
+            .collect(),
     };
     let n = cmds.len();
     cmds.into_iter()
@@ -523,7 +545,11 @@ pub async fn turn_context(cwd: &Path, history_lines: usize, since: i64, first_tu
     s.push_str(&format!("time: {}\ncwd: {}\n", now.format("%Y-%m-%d %H:%M (%A)"), cwd.display()));
     if let Some(g) = git_info(cwd).await {
         let changed = g.status.len();
-        s.push_str(&format!("git: branch {}{}\n", g.branch, if changed == 0 { ", clean".to_string() } else { format!(", {changed} changed file(s)") }));
+        s.push_str(&format!(
+            "git: branch {}{}\n",
+            g.branch,
+            if changed == 0 { ", clean".to_string() } else { format!(", {changed} changed file(s)") }
+        ));
         for l in g.status.iter().take(25) {
             s.push_str(&format!("  {l}\n"));
         }
@@ -540,7 +566,8 @@ pub async fn turn_context(cwd: &Path, history_lines: usize, since: i64, first_tu
     let mut newest = since;
     if include_history && history_lines > 0 {
         let (cmds, from_hook) = recent_commands(history_lines);
-        let fresh: Vec<&ShellCmd> = if from_hook && !first_turn { cmds.iter().filter(|c| c.ts > since).collect() } else { cmds.iter().collect() };
+        let fresh: Vec<&ShellCmd> =
+            if from_hook && !first_turn { cmds.iter().filter(|c| c.ts > since).collect() } else { cmds.iter().collect() };
         let fresh: Vec<&ShellCmd> = fresh.into_iter().filter(|c| !is_self_invocation(&c.cmd)).collect();
         if let Some(last) = cmds.last() {
             newest = newest.max(last.ts);
@@ -581,7 +608,9 @@ mod tests {
 
     #[test]
     fn redacts_secrets() {
-        let s = redact("export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv && curl -H 'Authorization: Bearer abcdefghijklmnop' https://u:pw@x.com");
+        let s = redact(
+            "export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv && curl -H 'Authorization: Bearer abcdefghijklmnop' https://u:pw@x.com",
+        );
         assert!(!s.contains("abcdefghijklmnopqrstuv"));
         assert!(!s.contains("Bearer abcdefghijklmnop"));
         assert!(s.contains("u:***@"));

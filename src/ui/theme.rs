@@ -41,9 +41,7 @@ pub fn caps() -> &'static Caps {
         let colorterm = std::env::var("COLORTERM").unwrap_or_default();
         let truecolor = colorterm.contains("truecolor")
             || colorterm.contains("24bit")
-            || std::env::var("TERM_PROGRAM").is_ok_and(|p| {
-                matches!(p.as_str(), "iTerm.app" | "WezTerm" | "vscode" | "ghostty" | "Hyper")
-            })
+            || std::env::var("TERM_PROGRAM").is_ok_and(|p| matches!(p.as_str(), "iTerm.app" | "WezTerm" | "vscode" | "ghostty" | "Hyper"))
             || term.contains("kitty")
             || term.contains("direct")
             || cfg!(windows);

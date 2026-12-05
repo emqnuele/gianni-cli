@@ -180,7 +180,10 @@ async fn subcommand(w: &[&str]) -> Option<i32> {
             match shellhook::script(&sh) {
                 Some(s) if !theme::caps().stdout_tty => print!("{s}"),
                 _ => {
-                    ui::line(&format!("Aggiungi questa riga al file di configurazione della shell ({}):", theme::tilde(&shellhook::rc_file(&sh).unwrap_or_default())));
+                    ui::line(&format!(
+                        "Aggiungi questa riga al file di configurazione della shell ({}):",
+                        theme::tilde(&shellhook::rc_file(&sh).unwrap_or_default())
+                    ));
                     ui::line(&format!("  {}", theme::accent(&shellhook::init_line(&sh))));
                     ui::hint("oppure esegui `gianni setup` e lo faccio io");
                 }
@@ -224,10 +227,9 @@ async fn agent_main(opts: Opts) -> i32 {
     if let Some(m) = &opts.model {
         cfg.model = m.clone();
     }
-    if cfg.api_key.as_deref().is_none_or(|k| k.trim().is_empty())
-        && !onboarding(&mut cfg) {
-            return 1;
-        }
+    if cfg.api_key.as_deref().is_none_or(|k| k.trim().is_empty()) && !onboarding(&mut cfg) {
+        return 1;
+    }
 
     let mut stdin_data = None;
     if !theme::caps().stdin_tty {
@@ -387,7 +389,11 @@ fn key_status() {
     let c = Config::effective();
     match c.api_key {
         Some(k) if !k.is_empty() => {
-            let src = if std::env::var("GIANNI_API_KEY").is_ok() || std::env::var("OPENROUTER_API_KEY").is_ok() { " (da variabile d'ambiente)" } else { "" };
+            let src = if std::env::var("GIANNI_API_KEY").is_ok() || std::env::var("OPENROUTER_API_KEY").is_ok() {
+                " (da variabile d'ambiente)"
+            } else {
+                ""
+            };
             ui::success(&format!("API key configurata: {}{src}", mask(&k)));
         }
         _ => ui::error("API key non configurata: gianni key set"),
@@ -421,7 +427,9 @@ fn model_list() {
     ui::line(&theme::bold("Modelli suggeriti"));
     for m in SUGGESTED_MODELS {
         let active = m.id == cfg.model;
-        let info = models::lookup(m.id).map(|i| format!(" · {}k ctx · ${:.2}/${:.2} per M", i.context_length / 1000, i.prompt_price, i.completion_price)).unwrap_or_default();
+        let info = models::lookup(m.id)
+            .map(|i| format!(" · {}k ctx · ${:.2}/${:.2} per M", i.context_length / 1000, i.prompt_price, i.completion_price))
+            .unwrap_or_default();
         let mark = if active { theme::ok(" ✓ attivo") } else { String::new() };
         ui::line(&format!("  {}{mark}", if active { Style::new().fg(theme::ACCENT).bold().paint(m.id) } else { theme::accent(m.id) }));
         ui::line(&format!("    {}{}", theme::muted(m.label), theme::faint(&info)));
@@ -464,7 +472,8 @@ async fn model_search(q: &str) -> Result<(), String> {
     };
     let ql = q.to_lowercase();
     let terms: Vec<&str> = ql.split_whitespace().collect();
-    let mut hits: Vec<&api::ModelInfo> = all.iter().filter(|m| terms.iter().all(|t| m.id.to_lowercase().contains(t) || m.name.to_lowercase().contains(t))).collect();
+    let mut hits: Vec<&api::ModelInfo> =
+        all.iter().filter(|m| terms.iter().all(|t| m.id.to_lowercase().contains(t) || m.name.to_lowercase().contains(t))).collect();
     hits.sort_by(|a, b| a.id.cmp(&b.id));
     if hits.is_empty() {
         ui::warn("nessun modello trovato");
@@ -472,7 +481,11 @@ async fn model_search(q: &str) -> Result<(), String> {
     }
     let w = hits.iter().map(|m| m.id.len()).max().unwrap_or(20).min(50);
     for m in hits.iter().take(60) {
-        let price = if m.prompt_price == 0.0 && m.completion_price == 0.0 { theme::ok("gratis") } else { theme::muted(&format!("${:.2}/${:.2}", m.prompt_price, m.completion_price)) };
+        let price = if m.prompt_price == 0.0 && m.completion_price == 0.0 {
+            theme::ok("gratis")
+        } else {
+            theme::muted(&format!("${:.2}/${:.2}", m.prompt_price, m.completion_price))
+        };
         let tools = if m.tools { theme::ok("tools") } else { theme::faint("no tools") };
         ui::line(&format!(
             "  {}{}  {:>6}  {}  {}",
@@ -550,7 +563,12 @@ fn help() {
         ("-i, --interactive", "dopo la risposta resta in chat"),
         ("--no-history", "non usare la history della shell come contesto"),
     ];
-    println!("{} {}  {}\n", theme::gradient("gianni", theme::ACCENT, theme::ACCENT2), m(&format!("v{VERSION}")), m("l'agente AI nel tuo terminale"));
+    println!(
+        "{} {}  {}\n",
+        theme::gradient("gianni", theme::ACCENT, theme::ACCENT2),
+        m(&format!("v{VERSION}")),
+        m("l'agente AI nel tuo terminale")
+    );
     println!("{}", b("Uso"));
     for (k, d) in rows {
         println!("  {}{}{}", a(k), " ".repeat(44usize.saturating_sub(k.chars().count())), m(d));
@@ -560,8 +578,16 @@ fn help() {
         println!("  {}{}{}", a(k), " ".repeat(44usize.saturating_sub(k.chars().count())), m(d));
     }
     println!("\n{}", b("Esempi"));
-    for e in ["gianni \"perché il server non parte?\"", "gianni -y \"aggiorna le dipendenze e fai girare i test\"", "git diff | gianni \"scrivi il messaggio di commit\"", "gianni \"spiegami @src/main.rs\""] {
+    for e in [
+        "gianni \"perché il server non parte?\"",
+        "gianni -y \"aggiorna le dipendenze e fai girare i test\"",
+        "git diff | gianni \"scrivi il messaggio di commit\"",
+        "gianni \"spiegami @src/main.rs\"",
+    ] {
         println!("  {}", theme::faint(e));
     }
-    println!("\n{}", theme::faint("Variabili: OPENROUTER_API_KEY, GIANNI_MODEL, GIANNI_BASE_URL (qualsiasi API compatibile OpenAI), GIANNI_HOME"));
+    println!(
+        "\n{}",
+        theme::faint("Variabili: OPENROUTER_API_KEY, GIANNI_MODEL, GIANNI_BASE_URL (qualsiasi API compatibile OpenAI), GIANNI_HOME")
+    );
 }

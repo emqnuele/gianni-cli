@@ -1,105 +1,140 @@
-# gianni-cli
+# gianni
 
-A terminal AI agent powered by [OpenRouter](https://openrouter.ai). Ask questions, debug code, and run tasks directly from your shell — with full tool access and session memory.
+**An AI agent that lives in your terminal.** Ask, debug, refactor, run things: gianni reads your project, sees which commands just failed, edits files with reviewable diffs, runs commands and scripts, and checks its own work. Written in Rust: it starts in ~2 ms and adds a few milliseconds per turn on top of the model.
 
-## Features
+Works with any model on [OpenRouter](https://openrouter.ai) (free ones included) or any OpenAI-compatible endpoint (Ollama, LM Studio, vLLM, …).
 
-- Talks to any model available on OpenRouter (100+ models, including free ones)
-- Reads your shell history to understand context automatically
-- Executes tools: read files, write files, run commands, fetch URLs
-- Permission system with three modes: ask, auto, deny
-- Session memory tied to the terminal process (24h TTL)
-- Responds in whichever language you write in
+```
+› why is the build failing?
+◆ Leggo Cargo.toml, src/main.rs
+  └ ✓ 2 file · 412 righe
+◆ Eseguo cargo build
+  └ ✗ exit 101 · 3.1s
+◆ Modifico src/main.rs
+    41 -    let cfg = Config::load()?;
+    41 +    let cfg = Config::load().context("reading config")?;
+  └ ✓ +1 −1
 
-## Requirements
+The build failed because `Config::load` returns `io::Error`, which doesn't convert…
+  ↑ 12k · ↓ 640 · cache 81% · $0.0031 · 9.4s
+```
 
-- Node.js 18 or later
-- An [OpenRouter API key](https://openrouter.ai/keys) (free tier available)
-
-## Installation
+## Install
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/emqnuele/gianni-cli/main/install.sh | bash
+gianni setup
 ```
 
-Or manually:
+`install.sh` downloads a prebuilt binary (Linux/macOS, x86_64/arm64) and falls back to building from source. From source:
 
 ```sh
-git clone https://github.com/emqnuele/gianni-cli
-cd gianni-cli
-npm install
-npm run build
-npm install -g .
+cargo install --locked --git https://github.com/emqnuele/gianni-cli gianni
 ```
 
-## Setup
-
-```sh
-gianni key set sk-or-YOUR_KEY_HERE
-```
-
-That's it. Config is stored in `~/.gianni/config.json`.
+`gianni setup` asks for your [OpenRouter key](https://openrouter.ai/keys) (hidden input, never in your shell history), installs the shell integration and lets you pick a permission mode.
 
 ## Usage
 
 ```sh
-gianni "why is my server not starting?"
-gianni "refactor this function to use async/await"
-gianni "what changed in the last 3 commits?"
+gianni                                   # interactive chat
+gianni "why is my server not starting?"  # one shot, back to the shell
+gianni fix                               # re-run the last failed command and fix it
+git diff | gianni "write the commit message"
+gianni "explain @src/main.rs"            # attach files with @
+gianni -y "upgrade deps and run the tests"
 ```
 
-Quotes are required for multi-word prompts.
+One-shot answers continue the same conversation on the next `gianni` call from the same terminal, so you can follow up naturally. `gianni -c` resumes the latest conversation from any terminal, `gianni -n` starts fresh.
 
-## Commands
+### Interactive chat
 
-| Command | Description |
+- multi-line input box with history (`↑`/`↓`), `\` + Enter / Alt+Enter / Ctrl+J for new lines, bracketed paste
+- `/` opens the command menu, `@` completes file paths, `!cmd` runs a shell command and feeds its output into the next message
+- Shift+Tab cycles permission modes, Ctrl+C interrupts the agent (twice on an empty prompt exits)
+
+| Command | |
 |---|---|
-| `gianni "<prompt>"` | Send a prompt to the agent |
-| `gianni model` | Show the current model |
-| `gianni model set <id>` | Switch model |
-| `gianni model list` | List suggested models |
-| `gianni key set <key>` | Set your OpenRouter API key |
-| `gianni key status` | Check if key is configured |
-| `gianni config` | Show full config |
-| `gianni config set <key> <value>` | Set a config value |
+| `/model [id]` | switch model (picker if no id) |
+| `/mode [ask\|edits\|auto\|read-only]` | permission mode |
+| `/undo` | revert the files changed in the last turn |
+| `/fix` | analyze and fix the last failed shell command |
+| `/compact [focus]` | summarize the conversation to free context |
+| `/context`, `/cost` | context usage, tokens and cost |
+| `/init` | generate a `GIANNI.md` with project instructions |
+| `/copy` | copy the last answer to the clipboard (OSC 52, works over SSH) |
+| `/think` | show/hide model reasoning |
+| `/clear` | new conversation |
 
-## Models
+## What the agent knows
 
-The default model is `moonshotai/kimi-k2.6`. Switch to any OpenRouter model ID:
+Every message carries a compact, fresh context block:
+
+- **your recent shell commands with exit codes and directory** (with the shell integration; otherwise your history file), secrets redacted
+- git branch, changed files, recent commits
+- OS, shell, available interpreters, project type, manifest scripts, Makefile targets, directory layout
+- project instructions from `GIANNI.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules` (plus a global `~/.gianni/GIANNI.md`)
+- anything piped on stdin and every `@file` you mention
+
+The stable part of the context lives in the system prompt so providers can cache it (with explicit cache breakpoints for Anthropic models).
+
+### Shell integration
 
 ```sh
-gianni model set anthropic/claude-sonnet-4-5
-gianni model set openai/gpt-oss-120b:free
-gianni model set google/gemini-3.1-flash-lite-preview
+eval "$(gianni init zsh)"     # ~/.zshrc
+eval "$(gianni init bash)"    # ~/.bashrc
+gianni init fish | source     # ~/.config/fish/config.fish
 ```
 
-Run `gianni model list` to see all suggested models.
-
-## Permission Modes
-
-Controls how the agent handles tool calls that modify your system.
-
-| Mode | Behavior |
-|---|---|
-| `ask` | Prompt before write and execute operations (default) |
-| `auto` | Execute everything without prompting |
-| `deny` | Read-only mode, no writes or commands |
-
-```sh
-gianni config set permission.mode auto
-gianni config set permission.mode deny
-```
-
-You can also grant auto mode mid-session by telling the agent: `"no restrictions"` or `"auto mode"`.
+(`gianni setup` does this for you.) It logs each command, exit code and cwd to `~/.gianni/shell/`, so "why did that fail?" just works.
 
 ## Tools
 
-The agent has access to four tools:
+| Tool | |
+|---|---|
+| `read_file` | numbered lines, ranges, several files per call, binary detection |
+| `list_dir`, `find_files`, `grep` | gitignore-aware, parallel regex search |
+| `edit_file` | exact multi-edit replacements, atomic, CRLF-safe, shows a diff |
+| `write_file` | create/overwrite with diff preview |
+| `run_command` | live output, timeouts that kill the whole process tree, background mode for servers |
+| `run_code` | run a Python/JS/TS/bash/Ruby/Perl/PHP script: many operations in a single step |
+| `fetch_url`, `web_search` | readable pages, pagination, DuckDuckGo search |
+| `todo_write` | visible plan for multi-step tasks |
 
-- `read_file` — reads a file from disk
-- `write_file` — writes or overwrites a file
-- `run_command` — executes a shell command in the current working directory
-- `fetch_url` — fetches the content of a URL
+Independent read-only calls run in parallel. Every file change is checkpointed: `/undo` or `gianni undo` restores it.
+
+## Permissions
+
+| Mode | |
+|---|---|
+| `ask` (default) | asks before edits, commands and page fetches; read-only commands run freely |
+| `edits` | applies file edits, asks for commands |
+| `auto` | does everything (`-y`) |
+| `read-only` | can't modify anything (`-r`) |
+
+Approvals show the exact diff or command and offer *yes*, *yes for this kind of action for the rest of the session*, or *no + tell gianni what to do instead*. Shell commands are parsed (pipes, `&&`, `;`, redirections, substitutions), so an allowlisted `cat` can't smuggle in `; rm -rf ~`. Destructive commands (`rm -rf ~`, `sudo`, force pushes, `curl | sh`, `DROP TABLE`, …) always need explicit confirmation, even in auto mode. When there is no terminal to ask on, gianni refuses instead of acting.
+
+## Configuration
+
+```sh
+gianni model search claude        # live model list with context size and price
+gianni model set anthropic/claude-sonnet-4.5
+gianni config set mode edits
+gianni config set reasoning high  # for reasoning models
+gianni config set baseUrl http://localhost:11434/v1   # Ollama or any OpenAI-compatible API
+gianni config                      # show everything
+```
+
+Keys: `model`, `apiKey`, `mode`, `baseUrl`, `reasoning`, `showReasoning`, `historyLines`, `maxSteps`, `smallModel` (cheaper model for compaction), `allow` / `deny` (extra command prefixes). Environment: `OPENROUTER_API_KEY` / `GIANNI_API_KEY`, `GIANNI_MODEL`, `GIANNI_BASE_URL`, `GIANNI_HOME`, `NO_COLOR`.
+
+Config lives in `~/.gianni/config.json` (written with `0600` permissions); configs from gianni 1.x are read as-is.
+
+## Development
+
+```sh
+cargo test           # unit + end-to-end tests against a mock API server
+cargo build --release
+```
 
 ## License
 

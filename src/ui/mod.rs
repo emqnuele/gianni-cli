@@ -47,12 +47,7 @@ pub fn tool_header(title: &str, detail: &str) {
     let width = theme::width();
     let room = width.saturating_sub(theme::visible_width(title) + 5);
     let detail = theme::truncate(detail, room);
-    line(&format!(
-        "{} {} {}",
-        theme::paint(theme::ACCENT2, "◆"),
-        Style::new().bold().paint(title),
-        theme::muted(&detail)
-    ));
+    line(&format!("{} {} {}", theme::paint(theme::ACCENT2, "◆"), Style::new().bold().paint(title), theme::muted(&detail)));
 }
 
 /// Result line of a tool card plus optional preview lines.

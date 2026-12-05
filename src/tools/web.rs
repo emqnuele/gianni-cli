@@ -23,7 +23,12 @@ fn client() -> &'static reqwest::Client {
 }
 
 async fn get(url: &str) -> Result<(String, Vec<u8>, String), String> {
-    let res = client().get(url).header("Accept", "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5").send().await.map_err(|e| e.to_string())?;
+    let res = client()
+        .get(url)
+        .header("Accept", "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     let status = res.status();
     let final_url = res.url().to_string();
     let ctype = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
@@ -55,10 +60,22 @@ pub async fn fetch_url(args: &Value) -> Output {
         Ok(x) => x,
         Err(e) => return Output::err(format!("fetch failed: {e}")),
     };
-    let is_html = ctype.contains("html") || (ctype.is_empty() && body.iter().take(512).collect::<Vec<_>>().windows(5).any(|w| w.iter().map(|b| (**b as char).to_ascii_lowercase()).collect::<String>() == "<html"));
+    let is_html = ctype.contains("html")
+        || (ctype.is_empty()
+            && body
+                .iter()
+                .take(512)
+                .collect::<Vec<_>>()
+                .windows(5)
+                .any(|w| w.iter().map(|b| (**b as char).to_ascii_lowercase()).collect::<String>() == "<html"));
     let text = if is_html {
         html_to_text(&body)
-    } else if ctype.contains("json") || ctype.starts_with("text/") || ctype.contains("xml") || ctype.contains("javascript") || ctype.is_empty() {
+    } else if ctype.contains("json")
+        || ctype.starts_with("text/")
+        || ctype.contains("xml")
+        || ctype.contains("javascript")
+        || ctype.is_empty()
+    {
         if body.iter().take(4096).any(|b| *b == 0) {
             return Output::err(format!("binary content ({ctype}), {} bytes", body.len()));
         }
@@ -69,7 +86,10 @@ pub async fn fetch_url(args: &Value) -> Output {
             s
         }
     } else {
-        return Output::err(format!("unsupported content type `{ctype}` ({} bytes); download it with run_command (curl) if needed", body.len()));
+        return Output::err(format!(
+            "unsupported content type `{ctype}` ({} bytes); download it with run_command (curl) if needed",
+            body.len()
+        ));
     };
     let chars: Vec<char> = text.chars().collect();
     let total = chars.len();
@@ -91,7 +111,10 @@ pub async fn fetch_url(args: &Value) -> Output {
 
 pub fn html_to_text(body: &[u8]) -> String {
     let cleaned = strip_noise(&String::from_utf8_lossy(body));
-    let text = html2text::config::plain().no_table_borders().string_from_read(cleaned.as_bytes(), 110).unwrap_or_else(|_| String::from_utf8_lossy(body).to_string());
+    let text = html2text::config::plain()
+        .no_table_borders()
+        .string_from_read(cleaned.as_bytes(), 110)
+        .unwrap_or_else(|_| String::from_utf8_lossy(body).to_string());
     // collapse runs of blank lines
     let mut out = String::with_capacity(text.len());
     let mut blank = 0;
@@ -112,7 +135,10 @@ pub fn html_to_text(body: &[u8]) -> String {
 
 fn strip_noise(html: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| Regex::new(r"(?is)<(script|style|noscript|svg|iframe|nav|footer)\b.*?</(script|style|noscript|svg|iframe|nav|footer)>|<!--.*?-->").unwrap());
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?is)<(script|style|noscript|svg|iframe|nav|footer)\b.*?</(script|style|noscript|svg|iframe|nav|footer)>|<!--.*?-->")
+            .unwrap()
+    });
     re.replace_all(html, "").to_string()
 }
 
@@ -181,7 +207,13 @@ fn clean(s: &str) -> String {
 }
 
 fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'").replace("&nbsp;", " ")
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
 }
 
 fn encode(s: &str) -> String {

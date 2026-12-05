@@ -32,7 +32,8 @@ pub fn mode_badge(mode: Mode) -> String {
 
 fn status_line(agent: &Agent) -> String {
     let cwd = theme::tilde(agent.cwd());
-    let branch = crate::context::git_root(agent.cwd()).and_then(|r| crate::context::git_branch(&r)).map(|b| format!(" ({b})")).unwrap_or_default();
+    let branch =
+        crate::context::git_root(agent.cwd()).and_then(|r| crate::context::git_branch(&r)).map(|b| format!(" ({b})")).unwrap_or_default();
     let model = agent.cfg.model.rsplit('/').next().unwrap_or(&agent.cfg.model).to_string();
     let used = agent.session.est_tokens() * 100 / agent.context_len().max(1);
     let ctx = if used >= 40 { format!(" · contesto {used}%") } else { String::new() };
@@ -138,7 +139,11 @@ async fn slash(agent: &mut Agent, line: &str) -> Flow {
             ui::success("nuova conversazione");
         }
         "/compact" => match agent.compact(if arg.is_empty() { None } else { Some(arg) }).await {
-            Ok((before, after)) => ui::success(&format!("conversazione compattata: {} → {} token", theme::human_tokens(before as u64), theme::human_tokens(after as u64))),
+            Ok((before, after)) => ui::success(&format!(
+                "conversazione compattata: {} → {} token",
+                theme::human_tokens(before as u64),
+                theme::human_tokens(after as u64)
+            )),
             Err(e) => ui::error(&e),
         },
         "/model" => {
@@ -260,7 +265,9 @@ fn pick_model(current: &str) -> Option<String> {
         .collect();
     opts.push(select::Opt::with_feedback("Altro id:"));
     let cur = ids.iter().position(|(id, _)| id == current).unwrap_or(0);
-    match tokio::task::block_in_place(|| select::select(&opts, cur, "invio conferma · esc annulla · `gianni model search` per cercarne altri")) {
+    match tokio::task::block_in_place(|| {
+        select::select(&opts, cur, "invio conferma · esc annulla · `gianni model search` per cercarne altri")
+    }) {
         select::Choice::Pick(i) if i < ids.len() => Some(ids[i].0.clone()),
         select::Choice::Feedback(_, t) => Some(t),
         _ => None,
@@ -295,7 +302,11 @@ fn context_report(agent: &Agent) {
     let pct = total * 100 / max.max(1);
     let w = 40;
     let filled = (pct * w / 100).min(w);
-    let bar = format!("{}{}", theme::gradient(&"█".repeat(filled.max(1)), theme::ACCENT, theme::ACCENT2), theme::faint(&"░".repeat(w - filled.max(1))));
+    let bar = format!(
+        "{}{}",
+        theme::gradient(&"█".repeat(filled.max(1)), theme::ACCENT, theme::ACCENT2),
+        theme::faint(&"░".repeat(w - filled.max(1)))
+    );
     ui::line(&format!("  {bar} {pct}% di {}", theme::human_tokens(max as u64)));
     for (k, v) in [("istruzioni + progetto", sys), ("strumenti", tools), ("conversazione", msgs)] {
         ui::line(&format!("  {} {:>8}", theme::muted(&format!("{k:<24}")), theme::human_tokens(v as u64)));
@@ -342,7 +353,13 @@ async fn shell_passthrough(cmd: &str, agent: &Agent) -> Option<String> {
         .spawn()
         .ok()?;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)].into_iter().flatten() {
+    for stream in [
+        child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+        child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    {
         let tx = tx.clone();
         tokio::spawn(async move {
             let mut lines = tokio::io::BufReader::new(stream).lines();
@@ -363,7 +380,11 @@ async fn shell_passthrough(cmd: &str, agent: &Agent) -> Option<String> {
     if code != "0" {
         ui::line(&theme::err(&format!("exit {code}")));
     }
-    Some(format!("<shell_run command=\"{}\" exit_code=\"{code}\">\n{}\n</shell_run>", cmd.replace('"', "'"), crate::tools::clip(captured.trim_end(), 20_000)))
+    Some(format!(
+        "<shell_run command=\"{}\" exit_code=\"{code}\">\n{}\n</shell_run>",
+        cmd.replace('"', "'"),
+        crate::tools::clip(captured.trim_end(), 20_000)
+    ))
 }
 
 /// Build the prompt for `gianni fix`: reruns the last failed command to capture its output.
@@ -388,7 +409,11 @@ pub async fn fix_prompt(agent: &Agent) -> Option<String> {
         ui::hint("letto dalla history della shell: con `gianni setup` avrei anche exit code e cartella");
     }
     let rerun = if agent.can_prompt {
-        let opts = [select::Opt::new("Rieseguilo e analizza l'output"), select::Opt::new("Analizza senza rieseguire"), select::Opt::new("Annulla")];
+        let opts = [
+            select::Opt::new("Rieseguilo e analizza l'output"),
+            select::Opt::new("Analizza senza rieseguire"),
+            select::Opt::new("Annulla"),
+        ];
         match tokio::task::block_in_place(|| select::select(&opts, 0, "rieseguire permette di vedere l'errore esatto")) {
             select::Choice::Pick(0) => true,
             select::Choice::Pick(1) => false,
@@ -400,7 +425,13 @@ pub async fn fix_prompt(agent: &Agent) -> Option<String> {
     let mut output = String::new();
     if rerun {
         let cwd = target.cwd.clone().unwrap_or_else(|| agent.cwd().display().to_string());
-        let ctx = crate::tools::Ctx { cwd: agent.cwd().to_path_buf(), turn: 0, checkpoints: Default::default(), todos: Default::default(), live: true };
+        let ctx = crate::tools::Ctx {
+            cwd: agent.cwd().to_path_buf(),
+            turn: 0,
+            checkpoints: Default::default(),
+            todos: Default::default(),
+            live: true,
+        };
         ui::spinner::start("Rieseguo il comando");
         let out = crate::tools::shell::run_command(&serde_json::json!({"command": target.cmd, "cwd": cwd, "timeout": 180}), &ctx).await;
         ui::spinner::stop();
