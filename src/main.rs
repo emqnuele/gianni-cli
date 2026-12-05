@@ -224,11 +224,10 @@ async fn agent_main(opts: Opts) -> i32 {
     if let Some(m) = &opts.model {
         cfg.model = m.clone();
     }
-    if cfg.api_key.as_deref().is_none_or(|k| k.trim().is_empty()) {
-        if !onboarding(&mut cfg) {
+    if cfg.api_key.as_deref().is_none_or(|k| k.trim().is_empty())
+        && !onboarding(&mut cfg) {
             return 1;
         }
-    }
 
     let mut stdin_data = None;
     if !theme::caps().stdin_tty {
@@ -505,7 +504,7 @@ fn sessions() {
                 .collect()
         })
         .unwrap_or_default();
-    list.sort_by(|a, b| b.0.cmp(&a.0));
+    list.sort_by_key(|e| std::cmp::Reverse(e.0));
     if list.is_empty() {
         ui::info("nessuna sessione salvata");
         return;

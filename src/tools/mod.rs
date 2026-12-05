@@ -78,7 +78,8 @@ fn normalize(p: &Path) -> PathBuf {
 /// Path as shown to the user/model: relative to cwd when inside it.
 pub fn display_path(cwd: &Path, p: &Path) -> String {
     match p.strip_prefix(cwd) {
-        Ok(r) if !r.as_os_str().is_empty() => r.display().to_string(),
+        Ok(r) if r.as_os_str().is_empty() => ".".to_string(),
+        Ok(r) => r.display().to_string(),
         _ => crate::ui::theme::tilde(p),
     }
 }

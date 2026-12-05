@@ -55,10 +55,12 @@ pub async fn run(agent: &mut Agent, show_banner: bool) -> Outcome {
         )];
         let n = agent.session.messages.iter().filter(|m| m.role == "user").count();
         if n > 0 {
-            lines.push(theme::faint(&format!(
-                "continuo la conversazione di questo terminale ({n} messaggi{}) · /clear per ricominciare",
-                agent.session.title.as_ref().map(|t| format!(": \"{}\"", theme::truncate(t, 40))).unwrap_or_default()
-            )));
+            let msg = format!(
+                "continuo la conversazione di questo terminale ({n} {}{}) · /clear per ricominciare",
+                if n == 1 { "messaggio" } else { "messaggi" },
+                agent.session.title.as_ref().map(|t| format!(": \"{}\"", theme::truncate(t.trim(), 30))).unwrap_or_default()
+            );
+            lines.push(theme::faint(&theme::truncate(&msg, theme::width().saturating_sub(3))));
         }
         if !crate::context::hook_log().exists() && std::env::var("GIANNI_SHELL_PID").is_err() {
             lines.push(theme::faint("suggerimento: `gianni setup` collega la shell, così vedo i comandi falliti e i loro exit code"));

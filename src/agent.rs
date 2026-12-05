@@ -153,7 +153,11 @@ impl Agent {
         if !theme::interactive() || u.requests == 0 {
             return;
         }
-        let mut parts = vec![format!("↑ {}", theme::human_tokens(u.prompt_tokens)), format!("↓ {}", theme::human_tokens(u.completion_tokens))];
+        let mut parts = vec![];
+        if u.prompt_tokens + u.completion_tokens > 0 {
+            parts.push(format!("↑ {}", theme::human_tokens(u.prompt_tokens)));
+            parts.push(format!("↓ {}", theme::human_tokens(u.completion_tokens)));
+        }
         if u.cached_tokens > 0 {
             parts.push(format!("cache {}%", u.cached_tokens * 100 / u.prompt_tokens.max(1)));
         }
@@ -193,6 +197,7 @@ impl Agent {
             spinner::start(if after_tools { "Ragiono sui risultati" } else { "Penso" });
             let mut md = MdStream::new();
             let mut text_started = false;
+            let mut streamed = String::new();
             let mut reasoning_shown = false;
             let show_reasoning = self.show_reasoning;
             let gap_before_text = after_tools;
@@ -209,6 +214,7 @@ impl Agent {
                         }
                         text_started = true;
                     }
+                    streamed.push_str(t);
                     md.push(t);
                 }
                 Event::Reasoning(r) => {
@@ -250,7 +256,10 @@ impl Agent {
             let reply = match res {
                 None => {
                     // keep whatever was streamed so the conversation stays coherent
-                    if !md.wrote_any && self.session.messages.len() == user_index + 1 {
+                    if !streamed.trim().is_empty() {
+                        self.session.messages.push(Message::assistant(format!("{streamed}\n\n[interrupted by the user]")));
+                        self.last_answer = streamed;
+                    } else if self.session.messages.len() == user_index + 1 {
                         self.session.messages.truncate(user_index);
                         self.session.turn -= 1;
                     }

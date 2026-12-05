@@ -30,11 +30,9 @@ pub fn is_stale() -> bool {
 
 pub async fn refresh(client: &Client) -> Result<Vec<ModelInfo>, String> {
     let models = client.models().await.map_err(|e| e.to_string())?;
-    if !models.is_empty() {
-        let cache = Cache { fetched_at: crate::session::now(), models: models.clone() };
-        if let Ok(json) = serde_json::to_vec(&cache) {
-            let _ = config::write_private(&file(), &json);
-        }
+    let cache = Cache { fetched_at: crate::session::now(), models: models.clone() };
+    if let Ok(json) = serde_json::to_vec(&cache) {
+        let _ = config::write_private(&file(), &json);
     }
     Ok(models)
 }

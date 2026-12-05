@@ -173,7 +173,7 @@ impl MdStream {
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             let ch = trimmed.chars().next().unwrap();
             let fence: String = trimmed.chars().take_while(|c| *c == ch).collect();
-            let lang = trimmed[fence.len()..].trim().split_whitespace().next().unwrap_or("").to_string();
+            let lang = trimmed[fence.len()..].split_whitespace().next().unwrap_or("").to_string();
             self.code = Some((fence, Highlighter::for_lang(&lang)));
             self.blank_run = 0;
             if lang.is_empty() {

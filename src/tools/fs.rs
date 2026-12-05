@@ -188,7 +188,7 @@ pub fn find_files(args: &Value, ctx: &Ctx) -> Output {
             break;
         }
     }
-    hits.sort_by(|a, b| b.0.cmp(&a.0));
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0));
     let n = hits.len();
     if n == 0 {
         return Output::ok("No files found.", "nessun file");
