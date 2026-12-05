@@ -69,6 +69,71 @@ pub struct Permissions {
     pub denylist: Vec<String>,
 }
 
+/// Look and feel.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UiConfig {
+    /// mediterraneo | amalfi | vesuvio | laguna | latte | carbone
+    pub theme: String,
+    /// tramonto | pixel | compatto | off
+    pub banner: String,
+    /// cometa | onda | pixel | punti
+    pub spinner: String,
+    pub animations: bool,
+    /// Ordered-dither effects on rules and meters.
+    pub dither: bool,
+    /// One-line tool cards (no output previews).
+    pub compact: bool,
+    /// Tokens/cost/time line after each answer.
+    pub footer: bool,
+    /// Terminal notification when a long task finishes.
+    pub notify: bool,
+    /// Syntax theme for code ("auto" follows the theme).
+    pub code_theme: String,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        let p = crate::ui::theme::Prefs::default();
+        UiConfig {
+            theme: "mediterraneo".into(),
+            banner: p.banner,
+            spinner: p.spinner,
+            animations: p.animations,
+            dither: p.dither,
+            compact: p.compact,
+            footer: p.footer,
+            notify: p.notify,
+            code_theme: p.code_theme,
+        }
+    }
+}
+
+impl UiConfig {
+    /// Push these settings into the live UI.
+    pub fn apply(&self) {
+        use crate::ui::theme;
+        if !theme::set_palette(&self.theme) {
+            theme::set_palette("mediterraneo");
+        }
+        theme::set_prefs(theme::Prefs {
+            banner: self.banner.clone(),
+            spinner: self.spinner.clone(),
+            animations: self.animations,
+            dither: self.dither,
+            compact: self.compact,
+            footer: self.footer,
+            notify: self.notify,
+            code_theme: self.code_theme.clone(),
+        });
+    }
+}
+
+pub const BANNERS: &[&str] = &["tramonto", "pixel", "compatto", "off"];
+pub const SPINNERS: &[&str] = &["cometa", "onda", "pixel", "punti"];
+pub const CODE_THEMES: &[&str] =
+    &["auto", "base16-ocean.dark", "base16-eighties.dark", "base16-mocha.dark", "Solarized (dark)", "Solarized (light)", "InspiredGitHub"];
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -86,6 +151,14 @@ pub struct Config {
     /// Optional cheaper model used for conversation compaction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub small_model: Option<String>,
+    /// Compact the conversation automatically past this % of the context window (0 = off).
+    pub auto_compact: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+    /// Default spending cap per session, USD.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget: Option<f64>,
+    pub ui: UiConfig,
 }
 
 impl Default for Config {
@@ -100,6 +173,10 @@ impl Default for Config {
             history_lines: 30,
             max_steps: 60,
             small_model: None,
+            auto_compact: 60,
+            temperature: None,
+            budget: None,
+            ui: UiConfig::default(),
         }
     }
 }
@@ -174,6 +251,11 @@ impl Config {
                 cfg.model = m;
             }
         }
+        if let Ok(t) = std::env::var("GIANNI_THEME") {
+            if crate::ui::theme::palette_by_name(&t).is_some() {
+                cfg.ui.theme = t.to_lowercase();
+            }
+        }
         if let Ok(u) = std::env::var("GIANNI_BASE_URL") {
             if !u.is_empty() {
                 cfg.base_url = u;
@@ -212,16 +294,60 @@ impl Config {
             "historylines" => self.history_lines = value.parse().map_err(|_| "numero non valido")?,
             "maxsteps" | "maxiterations" => self.max_steps = value.parse::<usize>().map_err(|_| "numero non valido")?.clamp(1, 500),
             "smallmodel" => self.small_model = if value.is_empty() || value == "off" { None } else { Some(value.into()) },
+            "autocompact" => {
+                let v = value.trim_end_matches('%');
+                self.auto_compact = if v == "off" { 0 } else { v.parse::<u8>().map_err(|_| "percentuale non valida")?.min(95) }
+            }
+            "temperature" | "temp" => {
+                self.temperature = if value.is_empty() || value == "off" || value == "default" {
+                    None
+                } else {
+                    Some(value.parse::<f32>().map_err(|_| "numero non valido")?.clamp(0.0, 2.0))
+                }
+            }
+            "budget" => {
+                let v = value.trim().trim_start_matches('$');
+                self.budget = if v.is_empty() || v == "off" || v == "0" { None } else { Some(v.parse::<f64>().map_err(|_| "importo non valido")?.max(0.01)) }
+            }
+            "theme" | "tema" | "ui.theme" => {
+                let p = crate::ui::theme::palette_by_name(value).ok_or_else(|| {
+                    format!("temi: {}", crate::ui::theme::PALETTES.iter().map(|p| p.name).collect::<Vec<_>>().join(", "))
+                })?;
+                self.ui.theme = p.name.into();
+            }
+            "banner" | "ui.banner" => {
+                self.ui.banner = pick(BANNERS, value).ok_or_else(|| format!("banner: {}", BANNERS.join(", ")))?;
+            }
+            "spinner" | "ui.spinner" => {
+                self.ui.spinner = pick(SPINNERS, value).ok_or_else(|| format!("spinner: {}", SPINNERS.join(", ")))?;
+            }
+            "codetheme" | "ui.codetheme" => {
+                self.ui.code_theme = CODE_THEMES
+                    .iter()
+                    .find(|t| t.eq_ignore_ascii_case(value))
+                    .map(|t| t.to_string())
+                    .ok_or_else(|| format!("temi codice: {}", CODE_THEMES.join(", ")))?;
+            }
+            "animations" | "animazioni" | "ui.animations" => self.ui.animations = parse_bool(value)?,
+            "dither" | "ui.dither" => self.ui.dither = parse_bool(value)?,
+            "compact" | "ui.compact" => self.ui.compact = parse_bool(value)?,
+            "footer" | "ui.footer" => self.ui.footer = parse_bool(value)?,
+            "notify" | "notifiche" | "ui.notify" => self.ui.notify = parse_bool(value)?,
             "allow" | "allowlist" => self.permissions.allowlist.push(value.to_string()),
             "deny" | "denylist" => self.permissions.denylist.push(value.to_string()),
             _ => {
                 return Err(format!(
-                    "chiave sconosciuta: {key}\nchiavi: model, apiKey, mode, baseUrl, reasoning, showReasoning, historyLines, maxSteps, smallModel, allow, deny"
+                    "chiave sconosciuta: {key}\nchiavi: model, apiKey, mode, baseUrl, reasoning, showReasoning, historyLines, maxSteps, smallModel, autoCompact, temperature, budget, theme, banner, spinner, codeTheme, animations, dither, compact, footer, notify, allow, deny"
                 ))
             }
         }
         Ok(format!("{key} = {value}"))
     }
+}
+
+fn pick(list: &[&str], value: &str) -> Option<String> {
+    let v = value.trim().to_lowercase();
+    list.iter().find(|x| **x == v).map(|x| x.to_string())
 }
 
 pub struct SuggestedModel {
@@ -261,5 +387,13 @@ mod tests {
         assert_eq!(c.permissions.mode, Mode::Auto);
         assert!(c.set("mode", "banana").is_err());
         assert!(c.set("nope", "x").is_err());
+        assert!(c.set("theme", "vesuvio").is_ok());
+        assert_eq!(c.ui.theme, "vesuvio");
+        assert!(c.set("theme", "banana").is_err());
+        assert!(c.set("autoCompact", "75%").is_ok());
+        assert_eq!(c.auto_compact, 75);
+        assert!(c.set("banner", "pixel").is_ok());
+        assert!(c.set("compact", "sì").is_ok());
+        assert!(c.ui.compact);
     }
 }

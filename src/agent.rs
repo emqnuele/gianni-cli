@@ -69,6 +69,9 @@ pub struct Agent {
     pub show_reasoning: bool,
     pub last_answer: String,
     pub last_turn_usage: Usage,
+    /// Session spending cap in USD.
+    pub budget: Option<f64>,
+    budget_ack: f64,
     checkpoints: Arc<Mutex<Vec<crate::session::Checkpoint>>>,
     todos: Arc<Mutex<Vec<crate::session::Todo>>>,
 }
@@ -89,6 +92,8 @@ impl Agent {
             show_reasoning,
             last_answer: String::new(),
             last_turn_usage: Usage::default(),
+            budget: cfg.budget,
+            budget_ack: 0.0,
             checkpoints,
             todos,
             cfg,
@@ -102,6 +107,50 @@ impl Agent {
 
     pub fn context_len(&self) -> usize {
         crate::models::context_len(&self.cfg.model)
+    }
+
+    pub fn provider(&self) -> crate::billing::Provider {
+        crate::billing::Provider::of(&self.cfg.base_url)
+    }
+
+    /// Tokens of context in use: what the model reported on the last
+    /// request, or an estimate of what the next request will carry.
+    pub fn context_used(&self) -> usize {
+        if self.session.context_tokens > 0 {
+            return self.session.context_tokens as usize;
+        }
+        self.overhead_tokens() + self.session.est_tokens()
+    }
+
+    /// System prompt + tool schemas, estimated.
+    pub fn overhead_tokens(&self) -> usize {
+        static TOOLS: OnceLock<usize> = OnceLock::new();
+        let tools = *TOOLS.get_or_init(|| tools::definitions().to_string().len() / 4);
+        self.system_prompt().len() / 4 + if self.tools_enabled { tools } else { 0 }
+    }
+
+    /// Record the usage of one request: cost (estimated when the provider
+    /// doesn't report it), per-model split and context size.
+    fn record_usage(&mut self, u: &Usage, model: &str) {
+        let mut u = u.clone();
+        if u.cost == 0.0 && !self.provider().reports_cost() && !self.provider().is_free() {
+            u.cost = crate::models::estimate_cost(model, u.prompt_tokens, u.cached_tokens, u.completion_tokens).unwrap_or(0.0);
+        }
+        self.last_turn_usage.add(&u);
+        self.session.usage.add(&u);
+        self.session.by_model.entry(model.to_string()).or_default().add(&u);
+        self.publish_stats();
+    }
+
+    /// Push context and spending to the live spinner.
+    pub fn publish_stats(&self) {
+        spinner::set_stats(spinner::Stats {
+            turn_cost: self.last_turn_usage.cost,
+            session_cost: self.session.usage.cost,
+            estimated: !self.provider().reports_cost(),
+            ctx_used: self.context_used(),
+            ctx_max: self.context_len(),
+        });
     }
 
     fn sync_session(&mut self) {
@@ -137,6 +186,7 @@ impl Agent {
         let mut rx = interrupts().subscribe();
         let started = Instant::now();
         self.last_turn_usage = Usage::default();
+        self.publish_stats();
         let out = self.turn_inner(input, stdin, &mut rx).await;
         TURN_ACTIVE.store(false, Ordering::SeqCst);
         spinner::stop();
@@ -145,12 +195,16 @@ impl Agent {
             ui::line(&format!("{} {}", theme::warn("■"), theme::muted("interrotto")));
         }
         self.footer(started);
+        if started.elapsed().as_secs() >= 20 {
+            ui::notify(if out == Outcome::Done { "ho finito" } else { "mi serve il tuo intervento" });
+        }
+        crate::billing::refresh_bg(&self.client, 0);
         out
     }
 
     fn footer(&self, started: Instant) {
         let u = &self.last_turn_usage;
-        if !theme::interactive() || u.requests == 0 {
+        if !theme::interactive() || u.requests == 0 || !theme::prefs().footer {
             return;
         }
         let mut parts = vec![];
@@ -162,8 +216,17 @@ impl Agent {
             parts.push(format!("cache {}%", u.cached_tokens * 100 / u.prompt_tokens.max(1)));
         }
         if u.cost > 0.0 {
-            parts.push(format!("${:.4}", u.cost));
+            let total = self.session.usage.cost;
+            let est = if self.provider().reports_cost() { "" } else { "~" };
+            if total > u.cost + 1e-9 {
+                parts.push(format!("{est}{} (sessione {est}{})", crate::billing::money(u.cost), crate::billing::money(total)));
+            } else {
+                parts.push(format!("{est}{}", crate::billing::money(u.cost)));
+            }
         }
+        let used = self.context_used();
+        let max = self.context_len();
+        parts.push(format!("contesto {}%", used * 100 / max.max(1)));
         parts.push(theme::human_duration(started.elapsed()));
         ui::line(&theme::faint(&format!("  {}", parts.join(" · "))));
     }
@@ -171,9 +234,20 @@ impl Agent {
     async fn turn_inner(&mut self, input: &str, stdin: Option<String>, rx: &mut watch::Receiver<u64>) -> Outcome {
         // keep the conversation inside the model's window
         let ctx_len = self.context_len();
-        if self.session.est_tokens() > ctx_len * 6 / 10 && self.session.messages.len() > 4 {
-            if let Err(e) = self.compact(None).await {
-                ui::warn(&format!("compattazione non riuscita: {e}"));
+        let threshold = self.cfg.auto_compact as usize;
+        let used = self.context_used();
+        if threshold > 0 && used * 100 > ctx_len * threshold && self.session.messages.len() > 4 {
+            ui::info(&format!(
+                "contesto al {}%: compatto la conversazione (soglia {threshold}%, /autocompact per cambiarla)",
+                used * 100 / ctx_len.max(1)
+            ));
+            match self.compact(None).await {
+                Ok((before, after)) => ui::success(&format!(
+                    "compattata: {} → {} token",
+                    theme::human_tokens(before as u64),
+                    theme::human_tokens(after as u64)
+                )),
+                Err(e) => ui::warn(&format!("compattazione non riuscita: {e}")),
             }
         }
 
@@ -195,6 +269,10 @@ impl Agent {
         let mut after_tools = false;
         let max_steps = self.cfg.max_steps.max(1);
         for _step in 0..max_steps {
+            if !self.budget_ok() {
+                return Outcome::Stopped;
+            }
+            self.publish_stats();
             let body = self.request_body();
             spinner::start(if after_tools { ui::brand::after_tools() } else { ui::brand::thinking() });
             let mut md = MdStream::new();
@@ -223,7 +301,7 @@ impl Agent {
                     if show_reasoning && theme::interactive() {
                         spinner::stop();
                         use std::io::Write;
-                        let _ = std::io::stderr().write_all(theme::Style::new().fg(theme::FAINT).italic().paint(r).as_bytes());
+                        let _ = std::io::stderr().write_all(theme::Style::new().fg(theme::pal().faint).italic().paint(r).as_bytes());
                         reasoning_shown = true;
                     } else {
                         spinner::set_label("Ragiono");
@@ -286,11 +364,14 @@ impl Agent {
                 }
                 Some(Ok(r)) => r,
             };
+            let model = self.cfg.model.clone();
             if let Some(u) = &reply.usage {
-                self.last_turn_usage.add(u);
-                self.session.usage.add(u);
+                self.record_usage(u, &model);
+                self.session.context_tokens = u.prompt_tokens + u.completion_tokens;
+                self.publish_stats();
             } else {
                 self.last_turn_usage.requests += 1;
+                self.session.context_tokens = 0;
             }
 
             if reply.tool_calls.is_empty() {
@@ -326,6 +407,36 @@ impl Agent {
         }
         ui::warn(&format!("raggiunto il limite di {max_steps} passi: scrivi \"continua\" per proseguire"));
         Outcome::Done
+    }
+
+    /// Session spending cap: past it, ask before every further request.
+    fn budget_ok(&mut self) -> bool {
+        let Some(cap) = self.budget else { return true };
+        let spent = self.session.usage.cost;
+        if spent < cap || self.budget_ack >= spent {
+            return true;
+        }
+        spinner::stop();
+        ui::warn(&format!("budget della sessione superato: spesi {} su {}", crate::billing::money(spent), crate::billing::money(cap)));
+        if !self.can_prompt {
+            return false;
+        }
+        let opts = [
+            select::Opt::new("Continua (te lo richiedo a ogni passo)"),
+            select::Opt::new("Alza il budget del 50% e continua"),
+            select::Opt::new("Fermati qui"),
+        ];
+        match tokio::task::block_in_place(|| select::select(&opts, 0, "/budget per cambiarlo")) {
+            select::Choice::Pick(0) => {
+                self.budget_ack = spent;
+                true
+            }
+            select::Choice::Pick(1) => {
+                self.budget = Some(cap * 1.5);
+                true
+            }
+            _ => false,
+        }
     }
 
     fn tool_ctx(&self) -> Ctx {
@@ -641,6 +752,9 @@ impl Agent {
         if let Some(effort) = &self.cfg.reasoning_effort {
             body["reasoning"] = json!({"effort": effort});
         }
+        if let Some(t) = self.cfg.temperature {
+            body["temperature"] = json!(t);
+        }
         body
     }
 
@@ -694,9 +808,10 @@ impl Agent {
         if summary.trim().is_empty() {
             return Err("riassunto vuoto".into());
         }
-        self.session.usage.add(&usage);
+        self.record_usage(&usage, &model);
         self.session.summary = Some(summary.trim().to_string());
         self.session.messages.clear();
+        self.session.context_tokens = 0;
         self.save();
         Ok((before, self.session.est_tokens()))
     }

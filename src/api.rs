@@ -253,6 +253,27 @@ impl Client {
         Ok((content, usage))
     }
 
+    /// GET a JSON endpoint relative to the base URL.
+    pub async fn get_json(&self, path: &str) -> Result<Value, ApiError> {
+        let res = self
+            .http
+            .get(format!("{}{}", self.base, path))
+            .bearer_auth(&self.key)
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+            .map_err(|e| ApiError::Transient(net_error(&e)))?;
+        let status = res.status();
+        if !status.is_success() {
+            return Err(ApiError::Fatal(format!("HTTP {status}")));
+        }
+        res.json().await.map_err(|e| ApiError::Fatal(e.to_string()))
+    }
+
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
     pub async fn models(&self) -> Result<Vec<ModelInfo>, ApiError> {
         let res = self
             .http
@@ -286,6 +307,7 @@ impl Client {
                         .and_then(|p| p.as_array())
                         .map(|a| a.iter().any(|x| x.as_str() == Some("tools")))
                         .unwrap_or(true),
+                    created: m.get("created").and_then(|c| c.as_i64()).unwrap_or(0),
                 })
             })
             .collect())
@@ -301,6 +323,9 @@ pub struct ModelInfo {
     pub prompt_price: f64,
     pub completion_price: f64,
     pub tools: bool,
+    /// Unix time the model was published (0 when unknown).
+    #[serde(default)]
+    pub created: i64,
 }
 
 fn parse_usage(u: &Value) -> Usage {

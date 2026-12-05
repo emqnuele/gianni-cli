@@ -45,9 +45,9 @@ pub fn render(path: &str, old: &str, new: &str, max_lines: usize) -> Vec<String>
                 let text = change.value().trim_end_matches(['\n', '\r']).replace('\t', "    ");
                 let text = theme::truncate(&text, width.saturating_sub(gw + 3));
                 let (no, sign, bg, sign_col) = match change.tag() {
-                    ChangeTag::Insert => (change.new_index().map(|i| i + 1), "+", Some(theme::ADD_BG), theme::ADD_FG),
-                    ChangeTag::Delete => (change.old_index().map(|i| i + 1), "-", Some(theme::DEL_BG), theme::DEL_FG),
-                    ChangeTag::Equal => (change.new_index().map(|i| i + 1), " ", None, theme::FAINT),
+                    ChangeTag::Insert => (change.new_index().map(|i| i + 1), "+", Some(theme::pal().add_bg), theme::pal().add_fg),
+                    ChangeTag::Delete => (change.old_index().map(|i| i + 1), "-", Some(theme::pal().del_bg), theme::pal().del_fg),
+                    ChangeTag::Equal => (change.new_index().map(|i| i + 1), " ", None, theme::pal().faint),
                 };
                 let no = no.map(|n| n.to_string()).unwrap_or_default();
                 let gutter = theme::faint(&format!("{no:>gw$} "));

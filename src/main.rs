@@ -2,12 +2,14 @@
 
 mod agent;
 mod api;
+mod billing;
 mod config;
 mod context;
 mod models;
 mod permissions;
 mod repl;
 mod session;
+mod settings;
 mod shellhook;
 mod tools;
 mod ui;
@@ -83,6 +85,7 @@ async fn async_main() -> i32 {
         eprintln!("\n{} gianni è crashato: {info}", theme::err("✗"));
         eprintln!("  segnala il problema su https://github.com/emqnuele/gianni-cli/issues");
     }));
+    Config::effective().ui.apply();
     let opts = match parse_args() {
         Ok(o) => o,
         Err(e) => {
@@ -214,6 +217,66 @@ async fn subcommand(w: &[&str]) -> Option<i32> {
             ui::success("conversazione azzerata: il prossimo messaggio parte da zero");
             0
         }
+        ["settings"] | ["impostazioni"] => {
+            let mut cfg = Config::load();
+            if !theme::interactive() {
+                ui::error("serve un terminale interattivo (oppure: gianni config set <chiave> <valore>)");
+                return Some(1);
+            }
+            let changes = crate::settings::run(&mut cfg, None);
+            if !changes.is_empty() {
+                return Some(ok(cfg.save().map_err(|e| e.to_string()).map(|_| ui::success("impostazioni salvate"))));
+            }
+            0
+        }
+        ["theme"] | ["tema"] => {
+            let cur = Config::load().ui.theme;
+            for p in theme::PALETTES {
+                let mark = if p.name == cur { theme::accent(" ◆") } else { "  ".into() };
+                ui::line(&format!("{mark} {} {:<14}{}", ui::brand::swatch(p, 18), p.name, theme::faint(p.blurb)));
+            }
+            ui::hint("gianni theme <nome> · anteprima live con gianni settings");
+            0
+        }
+        ["theme", name] | ["tema", name] => {
+            let mut c = Config::load();
+            let r = c.set("theme", name).and_then(|m| c.save().map(|_| m).map_err(|e| e.to_string()));
+            ok(r.map(|m| {
+                c.ui.apply();
+                ui::success(&m)
+            }))
+        }
+        ["cost"] | ["credit"] | ["credito"] | ["spesa"] => {
+            let cfg = Config::effective();
+            let client = api::Client::new(&cfg.base_url, cfg.api_key.as_deref().unwrap_or(""));
+            if billing::Provider::of(&cfg.base_url) != billing::Provider::OpenRouter {
+                ui::info("il saldo è disponibile solo con OpenRouter");
+                return Some(0);
+            }
+            match billing::fetch(&client).await {
+                Some(a) => {
+                    let parts: Vec<String> = [("oggi", a.daily), ("settimana", a.weekly), ("mese", a.monthly), ("totale", Some(a.usage))]
+                        .iter()
+                        .filter_map(|(k, v)| v.map(|v| format!("{k} {}", billing::money(v))))
+                        .collect();
+                    ui::line(&format!("  {} {}", theme::muted("spesa"), parts.join(" · ")));
+                    if let (Some(rem), Some(tot)) = (a.remaining(), a.budget()) {
+                        ui::line(&format!(
+                            "  {} {} {} {}",
+                            theme::muted("credito"),
+                            ui::brand::meter(1.0 - (rem / tot.max(1e-9)) as f32, 20),
+                            theme::bold(&billing::money(rem)),
+                            theme::faint(&format!("di {}", billing::money(tot)))
+                        ));
+                    }
+                    0
+                }
+                None => {
+                    ui::error("impossibile leggere il saldo (key valida?)");
+                    1
+                }
+            }
+        }
         ["sessions"] => {
             sessions();
             0
@@ -227,7 +290,7 @@ async fn agent_main(opts: Opts) -> i32 {
     if let Some(m) = &opts.model {
         cfg.model = m.clone();
     }
-    if cfg.api_key.as_deref().is_none_or(|k| k.trim().is_empty()) && !onboarding(&mut cfg) {
+    if cfg.api_key.as_deref().is_none_or(|k| k.trim().is_empty()) && !onboarding(&mut cfg).await {
         return 1;
     }
 
@@ -291,7 +354,37 @@ async fn agent_main(opts: Opts) -> i32 {
     }
 }
 
-fn onboarding(cfg: &mut Config) -> bool {
+/// After a key is entered: check it, load the live catalog and let the user
+/// pick a model from it.
+async fn after_key(cfg: &mut Config) {
+    let client = api::Client::new(&cfg.base_url, cfg.api_key.as_deref().unwrap_or(""));
+    ui::spinner::start("Controllo la chiave e scarico il catalogo dei modelli");
+    let (acc, _) = tokio::join!(billing::fetch(&client), models::refresh(&client));
+    ui::spinner::stop();
+    match acc {
+        Some(a) => {
+            let credit = a.remaining().map(|r| format!(" · credito {}", billing::money(r))).unwrap_or_default();
+            ui::success(&format!("chiave valida{credit}{}", if a.free_tier { " · account gratuito" } else { "" }));
+        }
+        None if billing::Provider::of(&cfg.base_url) == billing::Provider::OpenRouter => {
+            ui::warn("non riesco a verificare la chiave: controlla che sia corretta (gianni key set)")
+        }
+        None => {}
+    }
+    if !theme::caps().stdin_tty {
+        return;
+    }
+    ui::line(&theme::muted("Scegli il modello (lo cambi quando vuoi con /model):"));
+    if let Some(id) = repl::pick_model(&cfg.model) {
+        cfg.model = id.clone();
+        let mut saved = Config::load();
+        saved.model = id.clone();
+        let _ = saved.save();
+        ui::success(&format!("modello: {id}"));
+    }
+}
+
+async fn onboarding(cfg: &mut Config) -> bool {
     if !theme::interactive() || !theme::caps().stdin_tty {
         ui::error("API key non configurata.");
         ui::hint("imposta la chiave con: gianni key set   (oppure la variabile OPENROUTER_API_KEY)");
@@ -314,6 +407,7 @@ fn onboarding(cfg: &mut Config) -> bool {
     }
     cfg.api_key = Some(key);
     ui::success(&format!("chiave salvata in {}", theme::tilde(&Config::file())));
+    after_key(cfg).await;
     ui::hint("suggerimento: `gianni setup` collega anche la shell (comandi falliti + exit code come contesto)");
     ui::blank();
     true
@@ -329,6 +423,8 @@ async fn setup() -> Result<(), String> {
             cfg.api_key = Some(key.trim().to_string());
             cfg.save().map_err(|e| e.to_string())?;
             ui::success("chiave salvata");
+            after_key(&mut cfg).await;
+            cfg = Config { api_key: cfg.api_key.clone(), model: cfg.model.clone(), ..Config::load() };
         }
     } else {
         ui::success("API key già configurata");
@@ -413,13 +509,23 @@ fn config_show() {
     row("historyLines", c.history_lines.to_string());
     row("maxSteps", c.max_steps.to_string());
     row("smallModel", c.small_model.clone().unwrap_or_else(|| "(stesso modello)".into()));
+    row("autoCompact", if c.auto_compact == 0 { "off".into() } else { format!("{}%", c.auto_compact) });
+    row("budget", c.budget.map(billing::money).unwrap_or_else(|| "off".into()));
+    row("temperature", c.temperature.map(|t| t.to_string()).unwrap_or_else(|| "default".into()));
+    row(
+        "ui",
+        format!(
+            "tema {} · banner {} · spinner {} · animazioni {} · dither {}",
+            c.ui.theme, c.ui.banner, c.ui.spinner, c.ui.animations, c.ui.dither
+        ),
+    );
     if !c.permissions.allowlist.is_empty() {
         row("allow", c.permissions.allowlist.join(", "));
     }
     if !c.permissions.denylist.is_empty() {
         row("deny", c.permissions.denylist.join(", "));
     }
-    ui::hint(&format!("file: {}", theme::tilde(&Config::file())));
+    ui::hint(&format!("file: {} · gianni settings per cambiarle con anteprima", theme::tilde(&Config::file())));
 }
 
 fn model_list() {
@@ -431,7 +537,10 @@ fn model_list() {
             .map(|i| format!(" · {}k ctx · ${:.2}/${:.2} per M", i.context_length / 1000, i.prompt_price, i.completion_price))
             .unwrap_or_default();
         let mark = if active { theme::ok(" ✓ attivo") } else { String::new() };
-        ui::line(&format!("  {}{mark}", if active { Style::new().fg(theme::ACCENT).bold().paint(m.id) } else { theme::accent(m.id) }));
+        ui::line(&format!(
+            "  {}{mark}",
+            if active { Style::new().fg(theme::pal().accent).bold().paint(m.id) } else { theme::accent(m.id) }
+        ));
         ui::line(&format!("    {}{}", theme::muted(m.label), theme::faint(&info)));
     }
     ui::blank();
@@ -504,20 +613,7 @@ async fn model_search(q: &str) -> Result<(), String> {
 }
 
 fn sessions() {
-    let dir = config::path("sessions");
-    let mut list: Vec<(std::time::SystemTime, Session)> = std::fs::read_dir(&dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-                .filter_map(|e| {
-                    let t = e.metadata().ok()?.modified().ok()?;
-                    let s: Session = serde_json::from_str(&std::fs::read_to_string(e.path()).ok()?).ok()?;
-                    Some((t, s))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    list.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let list = Session::list();
     if list.is_empty() {
         ui::info("nessuna sessione salvata");
         return;
@@ -552,6 +648,9 @@ fn help() {
         ("gianni undo", "annulla le ultime modifiche ai file"),
         ("gianni reset", "nuova conversazione in questo terminale"),
         ("gianni sessions", "conversazioni recenti"),
+        ("gianni settings", "impostazioni con anteprima live"),
+        ("gianni theme [nome]", "temi: mediterraneo, amalfi, vesuvio, laguna, latte, carbone"),
+        ("gianni cost", "quanto hai speso e quanto credito resta (OpenRouter)"),
     ];
     let opts: &[(&str, &str)] = &[
         ("-m, --model <id>", "usa un modello solo per questa volta"),
@@ -565,7 +664,7 @@ fn help() {
     ];
     println!(
         "{} {}  {}\n",
-        theme::gradient("gianni", theme::ACCENT, theme::ACCENT2),
+        theme::gradient("gianni", theme::pal().accent, theme::pal().accent2),
         m(&format!("v{VERSION}")),
         m("l'agente AI nel tuo terminale")
     );

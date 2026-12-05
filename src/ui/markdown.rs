@@ -179,7 +179,7 @@ impl MdStream {
             if lang.is_empty() {
                 return vec![];
             }
-            return vec![Style::new().fg(theme::FAINT).italic().paint(&format!("  {lang}"))];
+            return vec![Style::new().fg(theme::pal().faint).italic().paint(&format!("  {lang}"))];
         }
 
         if trimmed.is_empty() {
@@ -197,9 +197,9 @@ impl MdStream {
             if level <= 6 && trimmed[level..].starts_with(' ') {
                 let text = trimmed[level..].trim().trim_end_matches('#').trim();
                 let base = match level {
-                    1 => Style::new().bold().fg(theme::ACCENT),
-                    2 => Style::new().bold().fg(theme::ACCENT),
-                    _ => Style::new().bold().fg(theme::TEXT),
+                    1 => Style::new().bold().fg(theme::pal().accent),
+                    2 => Style::new().bold().fg(theme::pal().accent),
+                    _ => Style::new().bold().fg(theme::pal().text),
                 };
                 return wrap_spans(&inline(text, base), width, ("", 0), ("", 0));
             }
@@ -217,7 +217,7 @@ impl MdStream {
         if let Some(rest) = trimmed.strip_prefix('>') {
             let text = rest.strip_prefix(' ').unwrap_or(rest);
             let bar = theme::faint("▎ ");
-            return wrap_spans(&inline(text, Style::new().italic().fg(theme::MUTED)), width, (&bar, 2), (&bar, 2));
+            return wrap_spans(&inline(text, Style::new().italic().fg(theme::pal().muted)), width, (&bar, 2), (&bar, 2));
         }
 
         // list items
@@ -311,7 +311,7 @@ pub fn inline(s: &str, base: Style) -> Vec<Span> {
                         inner
                     };
                     let mut st = base;
-                    st.fg = Some(theme::CODE);
+                    st.fg = Some(theme::pal().code);
                     st.italic = false;
                     out.push((inner, st));
                     i = end + run;
@@ -356,12 +356,12 @@ pub fn inline(s: &str, base: Style) -> Vec<Span> {
                 if let Some((text, url, end)) = parse_link(&chars, i) {
                     flush(&mut buf, &mut out);
                     let mut st = base;
-                    st.fg = Some(theme::LINK);
+                    st.fg = Some(theme::pal().link);
                     st.underline = true;
                     out.extend(inline(&text, st));
                     if text.trim() != url.trim() && !url.starts_with('#') {
                         let mut ust = base;
-                        ust.fg = Some(theme::FAINT);
+                        ust.fg = Some(theme::pal().faint);
                         out.push((format!(" ({url})"), ust));
                     }
                     i = end;
@@ -594,7 +594,7 @@ mod tests {
         let t = texts(&s);
         assert!(t.contains(&("b".into(), true, false)));
         assert!(t.contains(&("c".into(), false, true)));
-        assert!(s.iter().any(|(t, st)| t == "d" && st.fg == Some(theme::CODE)));
+        assert!(s.iter().any(|(t, st)| t == "d" && st.fg == Some(theme::pal().code)));
     }
 
     #[test]

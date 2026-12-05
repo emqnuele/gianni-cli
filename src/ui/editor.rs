@@ -341,8 +341,8 @@ impl Editor {
 
         let mut out: Vec<String> = Vec::new();
         let rule = theme::faint(&"─".repeat(width));
-        out.push(top_rule(width));
-        let prompt = Style::new().fg(theme::ACCENT).bold().paint("❯");
+        out.push(super::brand::rule(width));
+        let prompt = Style::new().fg(theme::pal().accent).bold().paint("❯");
         if st.buf.is_empty() {
             out.push(format!("{prompt} {}", theme::faint(&theme::truncate("Chiedimi qualcosa…  / comandi · @ file · ! shell", cw))));
         } else {
@@ -361,7 +361,7 @@ impl Editor {
         for (i, item) in menu.iter().take(8).enumerate() {
             let sel = i == st.menu_sel;
             let label = theme::truncate(&item.label, width / 2);
-            let label = if sel { Style::new().fg(theme::ACCENT).bold().paint(&label) } else { theme::muted(&label) };
+            let label = if sel { Style::new().fg(theme::pal().accent).bold().paint(&label) } else { theme::muted(&label) };
             let pad = (width / 2 + 2).saturating_sub(theme::visible_width(&label));
             let desc = theme::faint(&theme::truncate(&item.desc, width.saturating_sub(width / 2 + 6)));
             let marker = if sel { theme::accent("❯ ") } else { "  ".into() };
@@ -393,35 +393,20 @@ impl Editor {
     }
 }
 
-/// Input box top border: terracotta fading into the background.
-fn top_rule(width: usize) -> String {
-    if !theme::caps().color {
-        return "─".repeat(width);
-    }
-    let mut s = String::new();
-    for i in 0..width {
-        let t = (i as f32 / (width as f32 * 0.6)).min(1.0);
-        let c = theme::lerp(theme::ACCENT, theme::FAINT, t.powf(0.7));
-        s.push_str(&format!("\x1b[{}m─", theme::fg_code(c)));
-    }
-    s.push_str("\x1b[0m");
-    s
-}
-
 /// Styled echo of a submitted message, as it stays in the scrollback.
 pub fn echo(text: &str) -> String {
     let width = theme::width();
-    let bg = theme::USER_BG;
+    let bg = theme::pal().user_bg;
     let mut out = String::new();
     for (i, line) in text.lines().enumerate() {
         let lead = if i == 0 { "❯ " } else { "  " };
         let body = theme::truncate(line, width.saturating_sub(3));
         let pad = width.saturating_sub(2 + theme::visible_width(&body) + 1);
-        let st = Style::new().bg(bg).fg(theme::TEXT);
+        let st = Style::new().bg(bg).fg(theme::pal().text);
         if theme::caps().color {
             out.push_str(&format!(
                 "{}{}{}\n",
-                Style::new().bg(bg).fg(theme::ACCENT).bold().paint(lead),
+                Style::new().bg(bg).fg(theme::pal().accent).bold().paint(lead),
                 st.paint(&body),
                 st.paint(&" ".repeat(pad))
             ));
@@ -442,7 +427,7 @@ fn highlight_input(text: &str) -> String {
             out.push(' ');
         }
         if word.starts_with('@') && word.len() > 1 {
-            out.push_str(&theme::paint(theme::ACCENT2, word));
+            out.push_str(&theme::paint(theme::pal().accent2, word));
         } else if i == 0 && word.starts_with('/') {
             out.push_str(&theme::accent(word));
         } else {

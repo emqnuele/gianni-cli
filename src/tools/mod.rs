@@ -265,7 +265,7 @@ pub fn render_todos(todos: &[Todo]) -> Vec<String> {
     todos
         .iter()
         .map(|t| match t.status.as_str() {
-            "completed" => format!("{} {}", theme::ok("✔"), Style::new().fg(theme::FAINT).strike().paint(&t.content)),
+            "completed" => format!("{} {}", theme::ok("✔"), Style::new().fg(theme::pal().faint).strike().paint(&t.content)),
             "in_progress" => format!("{} {}", theme::accent("▸"), Style::new().bold().paint(&t.content)),
             _ => format!("{} {}", theme::faint("○"), t.content),
         })

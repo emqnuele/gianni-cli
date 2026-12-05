@@ -8,19 +8,21 @@ use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 struct Assets {
     syntaxes: SyntaxSet,
-    theme: Theme,
+    themes: ThemeSet,
 }
 
 static ASSETS: OnceLock<Assets> = OnceLock::new();
 
 fn assets() -> &'static Assets {
-    ASSETS.get_or_init(|| {
-        let syntaxes = SyntaxSet::load_defaults_newlines();
-        let mut themes = ThemeSet::load_defaults();
-        let theme =
-            themes.themes.remove("base16-ocean.dark").unwrap_or_else(|| themes.themes.into_values().next().expect("syntect ships themes"));
-        Assets { syntaxes, theme }
-    })
+    ASSETS.get_or_init(|| Assets { syntaxes: SyntaxSet::load_defaults_newlines(), themes: ThemeSet::load_defaults() })
+}
+
+/// The syntax theme chosen in the settings (or the palette's own).
+fn current_theme() -> &'static Theme {
+    let a = assets();
+    let pref = theme::prefs().code_theme;
+    let name = if pref == "auto" || pref.is_empty() { theme::pal().code_theme.to_string() } else { pref };
+    a.themes.themes.get(&name).or_else(|| a.themes.themes.get("base16-ocean.dark")).expect("syntect ships themes")
 }
 
 fn find_syntax(token: &str) -> Option<&'static SyntaxReference> {
@@ -59,7 +61,7 @@ impl Highlighter {
         if !caps().color {
             return Highlighter { inner: None };
         }
-        let inner = find_syntax(lang).map(|s| HighlightLines::new(s, &assets().theme));
+        let inner = find_syntax(lang).map(|s| HighlightLines::new(s, current_theme()));
         Highlighter { inner }
     }
 
@@ -83,7 +85,7 @@ impl Highlighter {
     /// behind every token, used by diffs.
     pub fn line(&mut self, line: &str, bg: Option<theme::Rgb>) -> String {
         let Some(h) = self.inner.as_mut() else {
-            let base = theme::Style { fg: Some(theme::CODE), bg, ..Default::default() };
+            let base = theme::Style { fg: Some(theme::pal().code), bg, ..Default::default() };
             return base.paint(line);
         };
         let with_nl = format!("{line}\n");

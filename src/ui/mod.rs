@@ -56,9 +56,22 @@ pub fn tool_result(ok: bool, summary: &str, preview: &[String]) {
     let icon = if ok { theme::ok("✓") } else { theme::err("✗") };
     let summary = if ok { theme::muted(summary) } else { theme::err(summary) };
     line(&format!("  {} {} {}", theme::faint("╰"), icon, summary));
+    if ok && theme::prefs().compact {
+        return;
+    }
     for p in preview {
         line(&format!("    {p}"));
     }
+}
+
+/// Desktop/terminal notification (OSC 9 + bell), when enabled.
+pub fn notify(msg: &str) {
+    if !theme::interactive() || !theme::prefs().notify {
+        return;
+    }
+    let mut err = std::io::stderr();
+    let _ = write!(err, "\x1b]9;gianni: {msg}\x07\x07");
+    let _ = err.flush();
 }
 
 pub fn clear_screen() {
@@ -80,7 +93,7 @@ pub fn restore_terminal() {
 pub fn banner(version: &str, lines: &[String]) {
     let mut info = vec![format!(
         "{} {}",
-        Style::new().fg(theme::TEXT).bold().paint(&format!("{}.", brand::greeting())),
+        Style::new().fg(theme::pal().text).bold().paint(&format!("{}.", brand::greeting())),
         theme::faint(&format!("gianni {version}"))
     )];
     info.extend(lines.iter().cloned());

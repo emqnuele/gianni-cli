@@ -132,6 +132,13 @@ pub struct Session {
     /// Unix time of the last shell command already shown to the model.
     #[serde(default)]
     pub shell_seen: i64,
+    /// Tokens the model actually saw on the last request (prompt + reply);
+    /// 0 when unknown (e.g. right after compaction).
+    #[serde(default)]
+    pub context_tokens: u64,
+    /// Spending split by model id.
+    #[serde(default)]
+    pub by_model: std::collections::BTreeMap<String, Usage>,
 }
 
 pub fn now() -> i64 {
@@ -189,6 +196,8 @@ impl Session {
             todos: vec![],
             turn: 0,
             shell_seen: 0,
+            context_tokens: 0,
+            by_model: Default::default(),
         }
     }
 
@@ -229,6 +238,24 @@ impl Session {
         let (_, path) = best?;
         let id = path.file_stem()?.to_str()?.to_string();
         Session::load_id(&id)
+    }
+
+    /// Saved sessions, most recent first.
+    pub fn list() -> Vec<(std::time::SystemTime, Session)> {
+        let mut list: Vec<(std::time::SystemTime, Session)> = std::fs::read_dir(dir())
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+                    .filter_map(|e| {
+                        let t = e.metadata().ok()?.modified().ok()?;
+                        let s: Session = serde_json::from_str(&std::fs::read_to_string(e.path()).ok()?).ok()?;
+                        Some((t, s))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        list.sort_by_key(|e| std::cmp::Reverse(e.0));
+        list
     }
 
     pub fn save(&mut self) {

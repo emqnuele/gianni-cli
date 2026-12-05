@@ -4,28 +4,269 @@
 //! measured, wrapped and cached as plain `String`s without extra allocations.
 
 use std::io::IsTerminal;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 pub type Rgb = (u8, u8, u8);
 
-// Palette "mediterranea": terracotta, limoncello, basilico, pomodoro on warm greys.
-pub const ACCENT: Rgb = (232, 122, 88); // terracotta
-pub const ACCENT2: Rgb = (244, 202, 112); // limoncello
-pub const OK: Rgb = (134, 196, 120); // basilico
-pub const ERR: Rgb = (232, 86, 76); // pomodoro
-pub const WARN: Rgb = (244, 186, 96); // albicocca
-pub const MUTED: Rgb = (160, 150, 138);
-pub const FAINT: Rgb = (104, 96, 90);
-pub const TEXT: Rgb = (238, 230, 216); // crema
-pub const CODE: Rgb = (240, 196, 132);
-pub const LINK: Rgb = (150, 196, 214); // azzurro mare
-pub const VERDE: Rgb = (0, 156, 84);
-pub const ROSSO: Rgb = (218, 48, 60);
-pub const USER_BG: Rgb = (46, 40, 36);
-pub const ADD_BG: Rgb = (30, 54, 34);
-pub const DEL_BG: Rgb = (68, 30, 28);
-pub const ADD_FG: Rgb = (150, 214, 140);
-pub const DEL_FG: Rgb = (238, 128, 116);
+/// A complete color scheme. Every piece of UI reads colors from [`pal`], so
+/// switching theme (even live, from `/settings`) restyles everything.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    pub name: &'static str,
+    pub blurb: &'static str,
+    pub accent: Rgb,
+    pub accent2: Rgb,
+    pub ok: Rgb,
+    pub err: Rgb,
+    pub warn: Rgb,
+    pub muted: Rgb,
+    pub faint: Rgb,
+    pub text: Rgb,
+    pub code: Rgb,
+    pub link: Rgb,
+    /// The two i-dots of the wordmark.
+    pub flag: (Rgb, Rgb),
+    pub user_bg: Rgb,
+    pub add_bg: Rgb,
+    pub del_bg: Rgb,
+    pub add_fg: Rgb,
+    pub del_fg: Rgb,
+    /// Drop shadow of the pixel wordmark.
+    pub shadow: Rgb,
+    /// Sunset banner: sky stops from the top down to the horizon.
+    pub sky: [Rgb; 4],
+    pub sun: Rgb,
+    /// Sea: deep, mid, highlight.
+    pub sea: [Rgb; 3],
+    /// Silhouette color of the letters on the sunset.
+    pub ink: Rgb,
+    /// Syntect theme used for code.
+    pub code_theme: &'static str,
+}
+
+pub const PALETTES: &[Palette] = &[
+    Palette {
+        name: "mediterraneo",
+        blurb: "terracotta e limoncello",
+        accent: (232, 122, 88),
+        accent2: (244, 202, 112),
+        ok: (134, 196, 120),
+        err: (232, 86, 76),
+        warn: (244, 186, 96),
+        muted: (160, 150, 138),
+        faint: (104, 96, 90),
+        text: (238, 230, 216),
+        code: (240, 196, 132),
+        link: (150, 196, 214),
+        flag: ((0, 156, 84), (218, 48, 60)),
+        user_bg: (46, 40, 36),
+        add_bg: (30, 54, 34),
+        del_bg: (68, 30, 28),
+        add_fg: (150, 214, 140),
+        del_fg: (238, 128, 116),
+        shadow: (92, 44, 34),
+        sky: [(58, 34, 66), (150, 58, 72), (232, 112, 76), (250, 196, 112)],
+        sun: (255, 236, 186),
+        sea: [(24, 44, 66), (40, 78, 104), (250, 200, 130)],
+        ink: (34, 22, 30),
+        code_theme: "base16-ocean.dark",
+    },
+    Palette {
+        name: "amalfi",
+        blurb: "limoni, maioliche e mare",
+        accent: (240, 200, 60),
+        accent2: (96, 196, 220),
+        ok: (140, 206, 110),
+        err: (236, 96, 80),
+        warn: (246, 180, 70),
+        muted: (156, 160, 160),
+        faint: (96, 104, 108),
+        text: (236, 238, 230),
+        code: (250, 216, 120),
+        link: (110, 200, 236),
+        flag: ((0, 156, 84), (218, 48, 60)),
+        user_bg: (34, 42, 48),
+        add_bg: (28, 54, 36),
+        del_bg: (66, 32, 30),
+        add_fg: (156, 220, 140),
+        del_fg: (240, 136, 120),
+        shadow: (20, 70, 110),
+        sky: [(22, 74, 128), (46, 130, 186), (122, 196, 226), (236, 232, 170)],
+        sun: (255, 244, 170),
+        sea: [(10, 52, 96), (22, 96, 150), (210, 240, 250)],
+        ink: (16, 34, 58),
+        code_theme: "base16-eighties.dark",
+    },
+    Palette {
+        name: "vesuvio",
+        blurb: "lava, cenere e brace",
+        accent: (246, 96, 56),
+        accent2: (255, 170, 70),
+        ok: (150, 200, 110),
+        err: (255, 76, 70),
+        warn: (255, 180, 80),
+        muted: (158, 144, 136),
+        faint: (100, 88, 84),
+        text: (240, 226, 214),
+        code: (255, 186, 120),
+        link: (240, 160, 130),
+        flag: ((0, 156, 84), (218, 48, 60)),
+        user_bg: (44, 32, 30),
+        add_bg: (34, 52, 30),
+        del_bg: (76, 26, 22),
+        add_fg: (160, 214, 130),
+        del_fg: (255, 130, 110),
+        shadow: (90, 26, 18),
+        sky: [(22, 14, 16), (84, 22, 20), (186, 50, 28), (255, 136, 48)],
+        sun: (255, 214, 120),
+        sea: [(18, 12, 12), (52, 22, 18), (255, 120, 50)],
+        ink: (14, 10, 10),
+        code_theme: "base16-mocha.dark",
+    },
+    Palette {
+        name: "laguna",
+        blurb: "Venezia di notte, acqua e oro",
+        accent: (110, 176, 236),
+        accent2: (232, 200, 130),
+        ok: (126, 204, 160),
+        err: (236, 104, 110),
+        warn: (236, 190, 110),
+        muted: (146, 152, 170),
+        faint: (88, 94, 112),
+        text: (226, 230, 240),
+        code: (236, 206, 150),
+        link: (150, 200, 250),
+        flag: ((0, 156, 84), (218, 48, 60)),
+        user_bg: (32, 36, 50),
+        add_bg: (24, 50, 44),
+        del_bg: (64, 30, 40),
+        add_fg: (140, 216, 170),
+        del_fg: (240, 140, 150),
+        shadow: (30, 40, 80),
+        sky: [(10, 12, 30), (26, 34, 76), (68, 70, 132), (220, 170, 110)],
+        sun: (250, 230, 170),
+        sea: [(8, 18, 34), (22, 44, 76), (240, 206, 130)],
+        ink: (6, 8, 20),
+        code_theme: "base16-ocean.dark",
+    },
+    Palette {
+        name: "latte",
+        blurb: "chiaro, per terminali con sfondo bianco",
+        accent: (196, 84, 48),
+        accent2: (184, 128, 20),
+        ok: (52, 132, 52),
+        err: (190, 44, 36),
+        warn: (170, 110, 10),
+        muted: (112, 102, 92),
+        faint: (160, 150, 140),
+        text: (40, 34, 30),
+        code: (150, 84, 20),
+        link: (30, 100, 160),
+        flag: ((0, 140, 72), (206, 36, 48)),
+        user_bg: (236, 228, 216),
+        add_bg: (214, 238, 208),
+        del_bg: (248, 218, 212),
+        add_fg: (36, 116, 36),
+        del_fg: (168, 44, 34),
+        shadow: (226, 196, 176),
+        sky: [(248, 226, 196), (246, 196, 150), (236, 150, 104), (214, 104, 72)],
+        sun: (255, 248, 226),
+        sea: [(120, 160, 190), (170, 200, 220), (255, 244, 220)],
+        ink: (60, 34, 30),
+        code_theme: "InspiredGitHub",
+    },
+    Palette {
+        name: "carbone",
+        blurb: "bianco e nero, niente distrazioni",
+        accent: (230, 230, 230),
+        accent2: (160, 160, 160),
+        ok: (190, 190, 190),
+        err: (255, 255, 255),
+        warn: (210, 210, 210),
+        muted: (140, 140, 140),
+        faint: (92, 92, 92),
+        text: (228, 228, 228),
+        code: (200, 200, 200),
+        link: (210, 210, 210),
+        flag: ((200, 200, 200), (200, 200, 200)),
+        user_bg: (40, 40, 40),
+        add_bg: (44, 52, 44),
+        del_bg: (58, 42, 42),
+        add_fg: (210, 230, 210),
+        del_fg: (230, 200, 200),
+        shadow: (64, 64, 64),
+        sky: [(24, 24, 24), (70, 70, 70), (140, 140, 140), (210, 210, 210)],
+        sun: (250, 250, 250),
+        sea: [(16, 16, 16), (44, 44, 44), (200, 200, 200)],
+        ink: (8, 8, 8),
+        code_theme: "base16-eighties.dark",
+    },
+];
+
+static PALETTE: RwLock<Palette> = RwLock::new(PALETTES[0]);
+
+/// The active palette.
+pub fn pal() -> Palette {
+    *PALETTE.read().unwrap()
+}
+
+pub fn palette_by_name(name: &str) -> Option<&'static Palette> {
+    let n = name.trim().to_lowercase();
+    PALETTES.iter().find(|p| p.name == n)
+}
+
+pub fn set_palette(name: &str) -> bool {
+    match palette_by_name(name) {
+        Some(p) => {
+            *PALETTE.write().unwrap() = *p;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Presentation preferences (a runtime copy of the `ui` config section).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prefs {
+    pub banner: String,
+    pub spinner: String,
+    pub animations: bool,
+    pub dither: bool,
+    pub compact: bool,
+    pub footer: bool,
+    pub notify: bool,
+    pub code_theme: String,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            banner: "tramonto".into(),
+            spinner: "cometa".into(),
+            animations: true,
+            dither: true,
+            compact: false,
+            footer: true,
+            notify: true,
+            code_theme: "auto".into(),
+        }
+    }
+}
+
+static PREFS: RwLock<Option<Prefs>> = RwLock::new(None);
+
+pub fn prefs() -> Prefs {
+    PREFS.read().unwrap().clone().unwrap_or_default()
+}
+
+pub fn set_prefs(p: Prefs) {
+    *PREFS.write().unwrap() = Some(p);
+}
+
+/// Whether motion is allowed (setting on and an interactive terminal).
+pub fn animate() -> bool {
+    prefs().animations && interactive() && caps().color && std::env::var_os("GIANNI_NO_ANIM").is_none()
+}
 
 pub struct Caps {
     pub color: bool,
@@ -201,22 +442,22 @@ pub fn bold(s: &str) -> String {
     Style::new().bold().paint(s)
 }
 pub fn accent(s: &str) -> String {
-    paint(ACCENT, s)
+    paint(pal().accent, s)
 }
 pub fn muted(s: &str) -> String {
-    paint(MUTED, s)
+    paint(pal().muted, s)
 }
 pub fn faint(s: &str) -> String {
-    paint(FAINT, s)
+    paint(pal().faint, s)
 }
 pub fn ok(s: &str) -> String {
-    paint(OK, s)
+    paint(pal().ok, s)
 }
 pub fn err(s: &str) -> String {
-    paint(ERR, s)
+    paint(pal().err, s)
 }
 pub fn warn(s: &str) -> String {
-    paint(WARN, s)
+    paint(pal().warn, s)
 }
 
 /// Linear interpolation between two colors, `t` in 0..=1.

@@ -6,16 +6,22 @@ use std::io::Write;
 
 pub struct Opt {
     pub label: String,
+    /// Secondary text shown faint after the label.
+    pub hint: String,
     /// When set, selecting this option opens an inline text field.
     pub feedback: bool,
 }
 
 impl Opt {
     pub fn new(label: impl Into<String>) -> Self {
-        Opt { label: label.into(), feedback: false }
+        Opt { label: label.into(), hint: String::new(), feedback: false }
     }
     pub fn with_feedback(label: impl Into<String>) -> Self {
-        Opt { label: label.into(), feedback: true }
+        Opt { label: label.into(), hint: String::new(), feedback: true }
+    }
+    pub fn hint(mut self, h: impl Into<String>) -> Self {
+        self.hint = h.into();
+        self
     }
 }
 
@@ -80,11 +86,15 @@ pub fn select(opts: &[Opt], initial: usize, footer: &str) -> Choice {
                 };
                 label = format!("{label} {}{}", shown, theme::accent("▏"));
             }
-            let body = if sel {
-                format!("{} {}", Style::new().fg(theme::ACCENT).bold().paint(&num), Style::new().bold().paint(&label))
+            let mut body = if sel {
+                format!("{} {}", Style::new().fg(theme::pal().accent).bold().paint(&num), Style::new().bold().paint(&label))
             } else {
                 format!("{} {}", theme::faint(&num), theme::muted(&label))
             };
+            let room = width.saturating_sub(theme::visible_width(&body) + 6);
+            if !o.hint.is_empty() && room > 8 {
+                body.push_str(&theme::faint(&format!("  {}", theme::truncate(&o.hint, room))));
+            }
             lines.push(format!(" {pointer} {body}"));
         }
         lines.push(theme::faint(&format!("   {footer}")));

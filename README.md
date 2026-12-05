@@ -6,7 +6,14 @@ Works with any model on [OpenRouter](https://openrouter.ai) (free ones included)
 
 ![gianni fixing a failing test suite](docs/screenshots/session.png)
 
-<details><summary>v1 → v2</summary>
+<details><summary>themes, settings, costs, v1 → v2</summary>
+
+![themes](docs/screenshots/themes.png)
+
+![settings](docs/screenshots/settings.png)
+
+![cost and context](docs/screenshots/cost.png)
+
 
 ![before and after](docs/screenshots/before-after.png)
 
@@ -53,11 +60,26 @@ One-shot answers continue the same conversation on the next `gianni` call from t
 | `/undo` | revert the files changed in the last turn |
 | `/fix` | analyze and fix the last failed shell command |
 | `/compact [focus]` | summarize the conversation to free context |
-| `/context`, `/cost` | context usage, tokens and cost |
+| `/context` | context in use vs. the model's window, with the auto-compaction mark |
+| `/cost` | spend this session (per model), and your OpenRouter usage today/week/month and remaining credit |
+| `/status` | model, permissions, context, spend and settings at a glance |
+| `/budget [$\|off]` | spending cap for this session: gianni asks before going past it |
+| `/autocompact [%\|off]` | compact the conversation automatically past this % of the context |
+| `/settings` | settings panel with a live preview |
+| `/theme [name]` | switch theme |
+| `/resume` | pick up an earlier conversation |
 | `/init` | generate a `GIANNI.md` with project instructions |
 | `/copy` | copy the last answer to the clipboard (OSC 52, works over SSH) |
 | `/think` | show/hide model reasoning |
 | `/clear` | new conversation |
+
+### Always know what you're spending
+
+While gianni works, the spinner shows the context in use (`━━──── 42k/200k`) and the money spent by this answer and by the whole session (`+$0.012 → $0.084`). Back at the prompt, the status line keeps the context meter, the session total and, with OpenRouter, your remaining credit. Costs come straight from OpenRouter; for other providers they are estimated from the live price list (marked `~`). Local models show as free.
+
+### Looks
+
+Six themes (`mediterraneo`, `amalfi`, `vesuvio`, `laguna`, `latte` for light terminals, `carbone`), a pixel wordmark lit by a Bayer-dithered sunset and mirrored on the water, four spinners (`cometa`, `onda`, `pixel`, `punti`), dithered meters and rules. Everything is configurable in `/settings` (or `gianni settings`) with a live preview: animations, dither, compact tool cards, the per-answer summary, desktop notifications when a long task finishes, syntax theme.
 
 ## What the agent knows
 
@@ -116,9 +138,14 @@ gianni config set mode edits
 gianni config set reasoning high  # for reasoning models
 gianni config set baseUrl http://localhost:11434/v1   # Ollama or any OpenAI-compatible API
 gianni config                      # show everything
+gianni settings                    # interactive panel with live preview
+gianni theme vesuvio
+gianni cost                        # OpenRouter usage and remaining credit
 ```
 
-Keys: `model`, `apiKey`, `mode`, `baseUrl`, `reasoning`, `showReasoning`, `historyLines`, `maxSteps`, `smallModel` (cheaper model for compaction), `allow` / `deny` (extra command prefixes). Environment: `OPENROUTER_API_KEY` / `GIANNI_API_KEY`, `GIANNI_MODEL`, `GIANNI_BASE_URL`, `GIANNI_HOME`, `NO_COLOR`.
+The model picker (`/model`, and right after you enter your key) is built from the live OpenRouter catalog: the curated suggestions that still exist, the newest tool-capable model of each major provider, the best free ones, prices and context sizes, plus search.
+
+Keys: `model`, `apiKey`, `mode`, `baseUrl`, `reasoning`, `showReasoning`, `historyLines`, `maxSteps`, `smallModel` (cheaper model for compaction), `autoCompact`, `budget`, `temperature`, `theme`, `banner`, `spinner`, `codeTheme`, `animations`, `dither`, `compact`, `footer`, `notify`, `allow` / `deny` (extra command prefixes). Environment: `OPENROUTER_API_KEY` / `GIANNI_API_KEY`, `GIANNI_MODEL`, `GIANNI_BASE_URL`, `GIANNI_THEME`, `GIANNI_PROVIDER` (e.g. `openrouter` behind a proxy), `GIANNI_HOME`, `NO_COLOR`.
 
 Config lives in `~/.gianni/config.json` (written with `0600` permissions); configs from gianni 1.x are read as-is.
 
