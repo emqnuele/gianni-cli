@@ -101,10 +101,6 @@ pub fn push_tail(line: &str) {
     }
 }
 
-pub fn is_running() -> bool {
-    STATE.lock().unwrap().is_some()
-}
-
 /// Stop and erase the spinner. Safe to call when it is not running.
 pub fn stop() {
     let mut guard = STATE.lock().unwrap();
