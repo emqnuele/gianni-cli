@@ -24,7 +24,7 @@ pub fn blank() {
 }
 
 pub fn info(msg: &str) {
-    line(&format!("{} {}", theme::accent("●"), theme::muted(msg)));
+    line(&format!("{} {}", theme::accent("●"), theme::with_code(msg, theme::muted)));
 }
 
 pub fn success(msg: &str) {
@@ -40,7 +40,7 @@ pub fn error(msg: &str) {
 }
 
 pub fn hint(msg: &str) {
-    line(&format!("  {}", theme::faint(msg)));
+    line(&format!("  {}", theme::with_code(msg, theme::faint)));
 }
 
 /// First line of a tool card: `◆ Title  detail`.

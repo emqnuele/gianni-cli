@@ -73,7 +73,8 @@ One-shot answers continue the same conversation on the next `gianni` call from t
 ### Interactive chat
 
 - multi-line input box with history (`↑`/`↓`), `\` + Enter / Alt+Enter / Ctrl+J for new lines, bracketed paste
-- `/` opens the command menu, `@` completes file paths, `!cmd` runs a shell command and feeds its output into the next message
+- `/` opens the command menu (it scrolls, and matches names and descriptions: `/spesa`, `/priv`), `@` completes file paths, `!cmd` runs a shell command and feeds its output into the next message
+- pickers (`/model`, `/resume`) are type-to-search: start typing and the list filters live; `/model opus` opens it already filtered
 - Shift+Tab cycles permission modes, Ctrl+C interrupts the agent (twice on an empty prompt exits)
 
 | Command | |
@@ -90,7 +91,8 @@ One-shot answers continue the same conversation on the next `gianni` call from t
 | `/autocompact [%\|off]` | compact the conversation automatically past this % of the context |
 | `/settings` | settings panel with a live preview |
 | `/theme [name]` | switch theme |
-| `/resume` | pick up an earlier conversation |
+| `/resume` | pick up an earlier conversation (searchable) |
+| `/privacy` | what the model will see next, which secrets stay on your machine |
 | `/init` | generate a `GIANNI.md` with project instructions |
 | `/copy` | copy the last answer to the clipboard (OSC 52, works over SSH) |
 | `/think` | show/hide model reasoning |
@@ -108,7 +110,7 @@ Six themes (`mediterraneo`, `amalfi`, `vesuvio`, `laguna`, `latte` for light ter
 
 Every message carries a compact, fresh context block:
 
-- **your recent shell commands with exit codes and directory** (with the shell integration; otherwise your history file), secrets redacted
+- **your recent shell commands with exit codes and directory** (with the shell integration; otherwise your history file): the command text only, never its output or your environment
 - git branch, changed files, recent commits
 - OS, shell, available interpreters, project type, manifest scripts, Makefile targets, directory layout
 - project instructions from `GIANNI.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules` (plus a global `~/.gianni/GIANNI.md`)
@@ -125,6 +127,24 @@ gianni init fish | source     # ~/.config/fish/config.fish
 ```
 
 (`gianni setup` does this for you.) It logs each command, exit code and cwd to `~/.gianni/shell/`, so "why did that fail?" just works.
+
+## Secrets stay on your machine
+
+Everything gianni sends to the model goes through one filter first: tool output, files it reads, piped stdin, `@` attachments, your shell history, project instruction files and your own message. Credentials become placeholders like `[REDACTED:3f9a1c]`:
+
+- **known formats**: OpenAI / Anthropic / OpenRouter keys, GitHub and GitLab tokens, Slack, Stripe, AWS, Google, npm, PyPI, Hugging Face, Groq, xAI, SendGrid, JWTs, private key blocks, credentials in URLs, `Authorization` headers, `--token`/`--password` flags;
+- **named values**: `PASSWORD=…`, `"apiKey": "…"`, `token: …`, and every value of a `.env` file (harmless ones like ports, booleans and plain URLs stay readable);
+- **exact values** of your secret-looking environment variables (`*_KEY`, `*_TOKEN`, `*_SECRET`, …) and of gianni's own API key, whatever their format.
+
+The same secret always gets the same placeholder, so the model can still reason about "the key on line 4". If it writes a placeholder into a file (`edit_file`/`write_file`), gianni restores the real value locally: it can edit your `.env` without ever seeing it. Sessions saved in `~/.gianni/sessions` hold the placeholders, not the secrets. Each tool card says how many values were hidden (`🔒 2 segreti oscurati`).
+
+Some things always need a human, in every mode including `auto`:
+
+- reading credential files: `.env*`, `~/.ssh`, `~/.aws`, `~/.kube`, `~/.docker`, `~/.config/gh`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `.pypirc`, `credentials*`, `terraform.tfstate`, …;
+- commands that print secrets: `env`, `printenv`, `export -p`, `set`, `echo $SOME_TOKEN`, `cat .env`, `gh auth token`, `aws configure get`, `security find-generic-password`, `gcloud auth print-access-token`, `kubectl config view --raw`, …;
+- scripts that dump the environment (`print(os.environ)`, `console.log(process.env)`) or open credential files.
+
+The shell hook keeps its logs owner-only (`0600`), and a command typed with a leading space is never logged (zsh and fish; bash follows `HISTCONTROL=ignorespace`). `/privacy` shows the exact context block the model will get next.
 
 ## Tools
 
@@ -155,6 +175,8 @@ Approvals show the exact diff or command and offer *yes*, *yes for this kind of 
 ## Configuration
 
 ```sh
+gianni model pick                  # type-to-search picker
+gianni model list                  # recommendations from the live ranking
 gianni model search claude        # live model list with context size and price
 gianni model set anthropic/claude-sonnet-4.5
 gianni config set mode edits
@@ -166,7 +188,7 @@ gianni theme vesuvio
 gianni cost                        # OpenRouter usage and remaining credit
 ```
 
-The model picker (`/model`, and right after you enter your key) is built from the live OpenRouter catalog: the curated suggestions that still exist, the newest tool-capable model of each major provider, the best free ones, prices and context sizes, plus search.
+No model id is hardcoded anywhere. The picker (`/model`, `gianni model pick`, and right after you enter your key) is built from live data: OpenRouter's ranking of the most used models for programming, the newest releases from the labs in that ranking, and the best free models, with prices and context sizes. Type to search the whole catalog. On a fresh install gianni starts with the top of that ranking and tells you so. With other providers (OpenAI, Ollama, any OpenAI-compatible server) the list comes from their own `/models`. `gianni model set opus` accepts a search too.
 
 Keys: `model`, `apiKey`, `mode`, `baseUrl`, `reasoning`, `showReasoning`, `historyLines`, `maxSteps`, `smallModel` (cheaper model for compaction), `autoCompact`, `budget`, `temperature`, `theme`, `banner`, `spinner`, `codeTheme`, `animations`, `dither`, `compact`, `footer`, `notify`, `allow` / `deny` (extra command prefixes). Environment: `OPENROUTER_API_KEY` / `GIANNI_API_KEY`, `GIANNI_MODEL`, `GIANNI_BASE_URL`, `GIANNI_THEME`, `GIANNI_PROVIDER` (e.g. `openrouter` behind a proxy), `GIANNI_HOME`, `NO_COLOR`.
 

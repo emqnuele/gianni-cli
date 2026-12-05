@@ -7,6 +7,7 @@ mod config;
 mod context;
 mod models;
 mod permissions;
+mod privacy;
 mod repl;
 mod session;
 mod settings;
@@ -16,7 +17,7 @@ mod ui;
 mod update;
 
 use agent::{Agent, Outcome};
-use config::{Config, Mode, SUGGESTED_MODELS};
+use config::{Config, Mode};
 use session::Session;
 use std::io::Read;
 use ui::{select, theme, theme::Style};
@@ -133,10 +134,22 @@ async fn subcommand(w: &[&str]) -> Option<i32> {
             0
         }
         ["model", "list"] | ["models"] => {
-            model_list();
+            model_list().await;
             0
         }
         ["model", "set", id] => ok(set_model(id).await),
+        ["model", "pick"] | ["model", "scegli"] => {
+            let mut cfg = Config::effective();
+            fresh_catalog(&cfg).await;
+            if let Some(id) = repl::pick_model(&cfg.model) {
+                cfg.model = id;
+                let mut saved = Config::load();
+                saved.model = cfg.model.clone();
+                let _ = saved.save();
+                ui::success(&format!("modello: {}", cfg.model));
+            }
+            0
+        }
         ["model", "search", q @ ..] if !q.is_empty() => ok(model_search(&q.join(" ")).await),
         ["model", "search"] => ok(model_search("").await),
         ["key"] | ["key", "status"] => {
@@ -296,6 +309,9 @@ async fn agent_main(opts: Opts) -> i32 {
     if cfg.api_key.as_deref().is_none_or(|k| k.trim().is_empty()) && !onboarding(&mut cfg).await {
         return 1;
     }
+    if cfg.model.is_empty() && !choose_default_model(&mut cfg).await {
+        return 1;
+    }
 
     let mut stdin_data = None;
     if !theme::caps().stdin_tty {
@@ -385,6 +401,25 @@ async fn after_key(cfg: &mut Config) {
         let _ = saved.save();
         ui::success(&format!("modello: {id}"));
     }
+}
+
+/// No model configured (fresh install, or `model` removed from the config):
+/// take the top of the live catalog rather than a hardcoded id.
+async fn choose_default_model(cfg: &mut Config) -> bool {
+    fresh_catalog(cfg).await;
+    let Some(id) = models::auto_pick() else {
+        ui::error("nessun modello configurato e catalogo non disponibile");
+        ui::hint("scegline uno con: gianni model set <id>   (oppure GIANNI_MODEL=<id>)");
+        return false;
+    };
+    let why =
+        if models::load().ranking.is_empty() { "il più recente del catalogo" } else { "il più usato per programmare su OpenRouter" };
+    ui::info(&format!("uso {id} ({why}) · /model per cambiarlo"));
+    let mut saved = Config::load();
+    saved.model = id.clone();
+    let _ = saved.save();
+    cfg.model = id;
+    true
 }
 
 async fn onboarding(cfg: &mut Config) -> bool {
@@ -531,35 +566,72 @@ fn config_show() {
     ui::hint(&format!("file: {} · gianni settings per cambiarle con anteprima", theme::tilde(&Config::file())));
 }
 
-fn model_list() {
+/// Refresh the model catalog (and the live ranking) when it's old or missing.
+async fn fresh_catalog(cfg: &Config) {
+    if !models::is_stale() && !models::load().models.is_empty() {
+        return;
+    }
+    let client = api::Client::new(&cfg.base_url, cfg.api_key.as_deref().unwrap_or(""));
+    ui::spinner::start("Scarico il catalogo e la classifica dei modelli");
+    let res = models::refresh(&client).await;
+    ui::spinner::stop();
+    if let Err(e) = res {
+        ui::warn(&format!("catalogo non aggiornato ({e})"));
+    }
+}
+
+async fn model_list() {
     let cfg = Config::effective();
-    ui::line(&theme::bold("Modelli suggeriti"));
-    for m in SUGGESTED_MODELS {
-        let active = m.id == cfg.model;
-        let info = models::lookup(m.id)
-            .map(|i| format!(" · {}k ctx · ${:.2}/${:.2} per M", i.context_length / 1000, i.prompt_price, i.completion_price))
-            .unwrap_or_default();
-        let mark = if active { theme::ok(" ✓ attivo") } else { String::new() };
-        ui::line(&format!(
-            "  {}{mark}",
-            if active { Style::new().fg(theme::pal().accent).bold().paint(m.id) } else { theme::accent(m.id) }
-        ));
-        ui::line(&format!("    {}{}", theme::muted(m.label), theme::faint(&info)));
+    fresh_catalog(&cfg).await;
+    let picks = models::recommended(&cfg.model);
+    if picks.is_empty() {
+        ui::warn("catalogo dei modelli non disponibile: controlla la chiave e la rete");
+        return;
+    }
+    let ranked = !models::load().ranking.is_empty();
+    ui::line(&theme::bold(if ranked {
+        "Modelli consigliati · dalla classifica live di OpenRouter"
+    } else {
+        "Modelli consigliati · dal catalogo del provider"
+    }));
+    let w = picks.iter().map(|p| p.id.len()).max().unwrap_or(20).min(44);
+    for p in &picks {
+        let active = p.id == cfg.model;
+        let id = format!("{:<w$}", theme::truncate(&p.id, w));
+        let id = if active { Style::new().fg(theme::pal().accent).bold().paint(&id) } else { theme::accent(&id) };
+        let mark = if active { theme::ok("✓ ") } else { "  ".into() };
+        ui::line(&format!("  {mark}{id}  {}  {}", theme::muted(&p.label), theme::faint(&p.hint)));
     }
     ui::blank();
-    ui::hint("gianni model set <id>  ·  gianni model search <testo> per tutti i modelli");
+    ui::hint("gianni model set <id>  ·  gianni model search <testo> per tutto il catalogo");
 }
 
 async fn set_model(id: &str) -> Result<(), String> {
     let mut c = Config::load();
-    if let Some(info) = models::lookup(id) {
-        if !info.tools {
-            ui::warn("questo modello non supporta gli strumenti: potrà solo rispondere, non agire");
+    let mut id = id.to_string();
+    let exact = models::lookup(&id).is_some_and(|m| m.id == id);
+    if !exact && !models::load().models.is_empty() {
+        // not an id: treat it as a search ("gianni model set opus")
+        let hits = models::search(&id, 5);
+        if hits.is_empty() {
+            return Err(format!("nessun modello corrisponde a \"{id}\" · gianni model search <testo>"));
         }
-    } else if !models::load().models.is_empty() && !id.contains(':') {
-        ui::warn(&format!("`{id}` non è nella lista dei modelli noti: controlla con `gianni model search`"));
+        if theme::interactive() && theme::caps().stdin_tty {
+            match repl::pick_model_query(&c.model, &id) {
+                Some(p) => id = p,
+                None => return Ok(()),
+            }
+        } else if hits.len() == 1 || hits[0].id.ends_with(&format!("/{id}")) {
+            id = hits[0].id.clone();
+        } else {
+            let names: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
+            return Err(format!("\"{id}\" non è un id esatto. Forse: {}", names.join(", ")));
+        }
     }
-    c.model = id.to_string();
+    if models::lookup(&id).is_some_and(|m| !m.tools) {
+        ui::warn("questo modello non supporta gli strumenti: potrà solo rispondere, non agire");
+    }
+    c.model = id.clone();
     c.save().map_err(|e| e.to_string())?;
     ui::success(&format!("modello impostato: {id}"));
     Ok(())

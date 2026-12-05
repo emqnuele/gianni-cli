@@ -56,8 +56,6 @@ pub const DEFAULT_SAFE: &[&str] = &[
     "uptime",
     "free",
     "ps",
-    "env",
-    "printenv",
     "nproc",
     "md5sum",
     "sha1sum",
@@ -164,7 +162,20 @@ impl Policy {
 
     pub fn check(&self, tool: &str, kind: Kind, args: &Value, cwd: &Path, rules: &[Rule]) -> Decision {
         match kind {
-            Kind::Read | Kind::Meta => Decision::Allow,
+            Kind::Meta => Decision::Allow,
+            Kind::Read => {
+                // reading is free, except files that exist to hold credentials:
+                // those always need a human, in every mode
+                let mut paths: Vec<&str> =
+                    args.get("paths").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+                if let Some(p) = args.get("path").and_then(|p| p.as_str()) {
+                    paths.push(p);
+                }
+                match paths.iter().find_map(|p| secret_file(p, cwd)) {
+                    Some(reason) if tool == "read_file" || tool == "grep" => Decision::Ask { reason: Some(reason) },
+                    _ => Decision::Allow,
+                }
+            }
             Kind::Network => {
                 if tool != "fetch_url" || self.mode == Mode::Auto {
                     return Decision::Allow;
@@ -197,6 +208,10 @@ impl Policy {
                         return Decision::Deny("modalità sola lettura: l'esecuzione di codice è disabilitata".into());
                     }
                     let lang = args.get("language").and_then(|l| l.as_str()).unwrap_or("").to_lowercase();
+                    let code = args.get("code").and_then(|c| c.as_str()).unwrap_or("");
+                    if let Some(reason) = secret_code(code) {
+                        return Decision::Ask { reason: Some(reason) };
+                    }
                     if self.mode == Mode::Auto || rules.contains(&Rule::Code(lang)) {
                         return Decision::Allow;
                     }
@@ -209,6 +224,9 @@ impl Policy {
     }
 
     pub fn check_command(&self, cmd: &str, rules: &[Rule]) -> Decision {
+        if let Some(reason) = secret_command(cmd) {
+            return Decision::Ask { reason: Some(reason) };
+        }
         if let Some(reason) = dangerous(cmd) {
             if self.mode == Mode::ReadOnly {
                 return Decision::Deny(format!("modalità sola lettura: {reason}"));
@@ -290,7 +308,7 @@ pub fn always_rule(tool: &str, kind: Kind, args: &Value) -> Option<(Rule, String
         }
         ("run_command", _) => {
             let cmd = args.get("command").and_then(|c| c.as_str()).unwrap_or("");
-            if dangerous(cmd).is_some() {
+            if dangerous(cmd).is_some() || secret_command(cmd).is_some() {
                 return None;
             }
             let analysis = analyze(cmd);
@@ -498,9 +516,186 @@ pub fn dangerous(cmd: &str) -> Option<String> {
     rules.iter().find(|(re, _)| re.is_match(cmd)).map(|(_, why)| why.to_string())
 }
 
+// ───────────────────────────── secrets ─────────────────────────────
+
+/// Files that exist to hold credentials. Reading them needs confirmation in
+/// every mode (gianni still hides the values it recognizes).
+pub fn secret_file(path: &str, cwd: &Path) -> Option<String> {
+    let path = path.trim().trim_matches(['\'', '"']);
+    if path.is_empty() {
+        return None;
+    }
+    let p = crate::tools::resolve(cwd, path);
+    let home = dirs::home_dir().unwrap_or_default();
+    for dir in [
+        ".ssh",
+        ".gnupg",
+        ".aws",
+        ".azure",
+        ".config/gcloud",
+        ".kube",
+        ".docker",
+        ".password-store",
+        ".config/gh",
+        ".config/op",
+        "Library/Keychains",
+        ".gianni/config.json",
+        ".gianni/shell",
+    ] {
+        if p.starts_with(home.join(dir)) {
+            if dir == ".ssh" && p.extension().is_some_and(|e| e == "pub") || p.ends_with(".ssh/known_hosts") {
+                return None;
+            }
+            return Some(format!("può contenere credenziali (~/{dir})"));
+        }
+    }
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+    if crate::privacy::is_env_file(&name) {
+        return Some(format!("file di variabili d'ambiente ({name}): può contenere segreti"));
+    }
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let secretish =
+        matches!(
+            name.as_str(),
+            ".netrc"
+                | "_netrc"
+                | ".npmrc"
+                | ".pypirc"
+                | ".git-credentials"
+                | ".htpasswd"
+                | ".pgpass"
+                | ".my.cnf"
+                | "credentials"
+                | "credentials.json"
+                | "secrets.json"
+                | "secrets.yml"
+                | "secrets.yaml"
+                | "secrets.toml"
+                | "terraform.tfvars"
+                | "terraform.tfstate"
+                | ".vault-token"
+                | "id_rsa"
+                | "id_dsa"
+                | "id_ecdsa"
+                | "id_ed25519"
+                | "service-account.json"
+                | "keystore.jks"
+        ) || matches!(ext.as_str(), "pem" | "key" | "p12" | "pfx" | "jks" | "keystore" | "ppk" | "asc" | "gpg" | "kdbx" | "tfstate")
+            || name.starts_with("id_") && !name.ends_with(".pub") && p.parent().is_some_and(|d| d.ends_with(".ssh"));
+    secretish.then(|| format!("file di credenziali ({name})"))
+}
+
+/// Commands whose job is to print secrets: environment dumps, credential
+/// helpers, reading secret files.
+pub fn secret_command(cmd: &str) -> Option<String> {
+    static DUMPERS: OnceLock<Regex> = OnceLock::new();
+    let re = DUMPERS.get_or_init(|| {
+        Regex::new(concat!(
+            r"\bgh\s+auth\s+(token|status\s+.*--show-token)|\baws\s+configure\s+(get|export-credentials)|",
+            r"\baws\s+(sts\s+get-session-token|ecr\s+get-login-password)|\bsecurity\s+find-(generic|internet)-password\b|",
+            r"\bop\s+(read|item\s+get)\b|\bpass\s+(show\s+)?\S|\bgpg\b.*--export-secret|\bgit\s+credential\s+fill\b|",
+            r"\bgit\s+config\b.*credential|\bgcloud\s+auth\s+(print-access-token|print-identity-token)|",
+            r"\baz\s+account\s+get-access-token|\bkubectl\s+config\s+view\b.*--raw|\bkubectl\s+get\s+secrets?\b.*-o|",
+            r"\bdocker-credential-|\bheroku\s+auth:token|\bvault\s+(read|kv\s+get)\b|\bdoppler\s+secrets\b"
+        ))
+        .unwrap()
+    });
+    if re.is_match(cmd) {
+        return Some("stampa credenziali".into());
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    for seg in analyze(cmd).segments.iter().chain(std::iter::once(&cmd.to_string())) {
+        let words: Vec<&str> = seg.split_whitespace().collect();
+        let Some(first) = words.first().map(|w| w.rsplit('/').next().unwrap_or(w)) else { continue };
+        let args = &words[1..];
+        let flags_only = args.iter().all(|w| w.starts_with('-'));
+        let dump = match first {
+            "env" => {
+                // `env`, `env -0`, `env -u X`: no command left to run → it prints everything
+                let mut rest = args.iter();
+                let mut runs = false;
+                while let Some(w) = rest.next() {
+                    if *w == "-u" || *w == "--unset" {
+                        rest.next();
+                    } else if !w.starts_with('-') && !is_assignment(w) {
+                        runs = true;
+                        break;
+                    }
+                }
+                !runs
+            }
+            "printenv" => args.is_empty() || args.iter().any(|w| crate::privacy::secret_name(w)),
+            "set" => args.is_empty(),
+            "export" => args.is_empty() || args == ["-p"],
+            "declare" | "typeset" => flags_only && (args.is_empty() || args.iter().any(|w| w.contains('x') || w.contains('p'))),
+            "compgen" => args.contains(&"-v") || args.contains(&"-e"),
+            _ => false,
+        };
+        if dump {
+            return Some("mostra le variabili d'ambiente (possono contenere chiavi)".into());
+        }
+        // $SECRET / ${SECRET} expanded into the output
+        if matches!(first, "echo" | "printf" | "print" | "cat" | "tee" | "curl" | "wget") || seg.contains("<<<") {
+            if let Some(v) = expanded_vars(seg).into_iter().find(|v| crate::privacy::secret_name(v)) {
+                return Some(format!("espande ${v}, che contiene un segreto"));
+            }
+        }
+        if !matches!(first, "source" | "." | "ls" | "stat" | "test" | "[" | "touch" | "rm" | "chmod" | "file" | "wc") {
+            for w in args {
+                let w = w.trim_start_matches(['<', '>', '@', '=']).trim_matches(['\'', '"']);
+                if w.starts_with('-') || w.is_empty() {
+                    continue;
+                }
+                let w = w.split_once('=').map(|(_, v)| v).unwrap_or(w);
+                if let Some(r) = secret_file(w, &cwd) {
+                    return Some(r);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn expanded_vars(s: &str) -> Vec<String> {
+    static VAR: OnceLock<Regex> = OnceLock::new();
+    let re = VAR.get_or_init(|| Regex::new(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)").unwrap());
+    re.captures_iter(s).map(|c| c[1].to_string()).collect()
+}
+
+/// Scripts that dump the environment or open credential files.
+pub fn secret_code(code: &str) -> Option<String> {
+    static DUMP: OnceLock<Regex> = OnceLock::new();
+    let re = DUMP.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?m)os\.environ\s*[)\],]|os\.environ\.(items|keys|values|copy)\(|dict\(\s*os\.environ|print\(\s*os\.environ|",
+            r"(console\.log|JSON\.stringify|Object\.(keys|entries|values))\(\s*(process|Deno)\.env\b\s*[),]|",
+            r"Deno\.env\.toObject|\bENV\.(to_h|each|inspect)\b|\bp\s+ENV\b|\$_ENV\b|getenv\(\s*\)|\bprintenv\b|^\s*env\s*$|",
+            r"\bexport\s+-p\b|\bdeclare\s+-x\b"
+        ))
+        .unwrap()
+    });
+    if re.is_match(code) {
+        return Some("lo script legge tutte le variabili d'ambiente".into());
+    }
+    static FILES: OnceLock<Regex> = OnceLock::new();
+    let files = FILES.get_or_init(|| {
+        Regex::new(r#"["'/~](\.env(\.[A-Za-z]+)?|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.kube/config|\.gianni/config\.json)["'/\s)]"#).unwrap()
+    });
+    if let Some(m) = files.find(code) {
+        let hit = m.as_str().trim_matches(['"', '\'', '/', '~', ' ', ')', '\n']);
+        if !hit.ends_with(".example") && !hit.ends_with(".sample") {
+            return Some(format!("lo script apre un file con credenziali ({hit})"));
+        }
+    }
+    None
+}
+
 fn sensitive_path(path: &str, cwd: &Path) -> Option<String> {
     if path.is_empty() {
         return None;
+    }
+    if let Some(r) = secret_file(path, cwd) {
+        return Some(r);
     }
     let p = crate::tools::resolve(cwd, path);
     let home = dirs::home_dir().unwrap_or_default();
@@ -599,6 +794,61 @@ mod tests {
         assert_ne!(p.check_command("cargo build", &rules), Decision::Allow);
         let (rule, _) = always_rule("run_command", Kind::Exec, &json!({"command": "npm run build -- --prod"})).unwrap();
         assert_eq!(rule, Rule::Command("npm run".into()));
+    }
+
+    #[test]
+    fn secrets_always_need_a_human() {
+        for mode in [Mode::Auto, Mode::Edits, Mode::Ask, Mode::ReadOnly] {
+            let p = policy(mode);
+            for cmd in [
+                "env",
+                "env | grep KEY",
+                "printenv",
+                "printenv OPENAI_API_KEY",
+                "export -p",
+                "set",
+                "cat .env",
+                "cat ~/.aws/credentials",
+                "head -5 .env.local",
+                "grep KEY .env",
+                "echo $OPENAI_API_KEY",
+                "curl -H \"Authorization: Bearer $GITHUB_TOKEN\" https://api.github.com",
+                "gh auth token",
+                "security find-generic-password -s x -w",
+                "cat ~/.ssh/id_ed25519",
+            ] {
+                assert!(matches!(p.check_command(cmd, &[]), Decision::Ask { reason: Some(_) }), "{mode:?}: {cmd}");
+            }
+        }
+        let p = policy(Mode::Auto);
+        for cmd in
+            ["env FOO=1 npm test", "printenv PATH", "echo $HOME", "cat .env.example", "source .env && npm start", "set -e", "ls -la ~/.ssh"]
+        {
+            assert_eq!(p.check_command(cmd, &[]), Decision::Allow, "{cmd}");
+        }
+        assert!(always_rule("run_command", Kind::Exec, &json!({"command": "printenv"})).is_none());
+    }
+
+    #[test]
+    fn secret_files_and_scripts() {
+        let cwd = Path::new("/tmp/proj");
+        let p = policy(Mode::Auto);
+        let read = |path: &str| p.check("read_file", Kind::Read, &json!({ "path": path }), cwd, &[]);
+        assert!(matches!(read(".env"), Decision::Ask { .. }));
+        assert!(matches!(read("~/.ssh/id_rsa"), Decision::Ask { .. }));
+        assert!(matches!(read("certs/server.key"), Decision::Ask { .. }));
+        assert!(matches!(p.check("read_file", Kind::Read, &json!({"paths": ["a.rs", ".env.production"]}), cwd, &[]), Decision::Ask { .. }));
+        assert_eq!(read("src/main.rs"), Decision::Allow);
+        assert_eq!(read(".env.example"), Decision::Allow);
+        assert_eq!(read("~/.ssh/id_rsa.pub"), Decision::Allow);
+        assert!(secret_code("import os\nprint(os.environ)").is_some());
+        assert!(secret_code("console.log(process.env)").is_some());
+        assert!(secret_code("open('.env').read()").is_some());
+        assert!(secret_code("key = os.environ['API_KEY']\nprint(len(key))").is_none());
+        assert!(secret_code("const url = process.env.API_URL;").is_none());
+        let code = |c: &str| p.check("run_code", Kind::Exec, &json!({"language": "python", "code": c}), cwd, &[]);
+        assert!(matches!(code("import os; print(dict(os.environ))"), Decision::Ask { .. }));
+        assert_eq!(code("print(1+1)"), Decision::Allow);
     }
 
     #[test]

@@ -5,7 +5,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const DEFAULT_MODEL: &str = "moonshotai/kimi-k2.6";
 pub const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -167,7 +166,8 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             api_key: None,
-            model: DEFAULT_MODEL.into(),
+            // no hardcoded default: chosen from the live catalog (models::auto_pick)
+            model: String::new(),
             base_url: DEFAULT_BASE_URL.into(),
             permissions: Permissions::default(),
             reasoning_effort: None,
@@ -227,9 +227,7 @@ impl Config {
 
     pub fn load() -> Config {
         let mut cfg: Config = std::fs::read_to_string(Self::file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        if cfg.model.trim().is_empty() {
-            cfg.model = DEFAULT_MODEL.into();
-        }
+        cfg.model = cfg.model.trim().to_string();
         if cfg.base_url.trim().is_empty() {
             cfg.base_url = DEFAULT_BASE_URL.into();
         }
@@ -353,23 +351,6 @@ fn pick(list: &[&str], value: &str) -> Option<String> {
     let v = value.trim().to_lowercase();
     list.iter().find(|x| **x == v).map(|x| x.to_string())
 }
-
-pub struct SuggestedModel {
-    pub id: &'static str,
-    pub label: &'static str,
-}
-
-pub const SUGGESTED_MODELS: &[SuggestedModel] = &[
-    SuggestedModel { id: "moonshotai/kimi-k2.6", label: "Kimi K2.6 · ottimo agente, economico (default)" },
-    SuggestedModel { id: "anthropic/claude-sonnet-4.5", label: "Claude Sonnet 4.5 · il migliore per codice" },
-    SuggestedModel { id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5 · veloce" },
-    SuggestedModel { id: "google/gemini-3.1-pro-preview", label: "Gemini 3.1 Pro Preview · contesto enorme" },
-    SuggestedModel { id: "google/gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash Lite · rapidissimo" },
-    SuggestedModel { id: "qwen/qwen3.6-plus", label: "Qwen 3.6 Plus" },
-    SuggestedModel { id: "minimax/minimax-m2.7", label: "MiniMax M2.7" },
-    SuggestedModel { id: "minimax/minimax-m2.5:free", label: "MiniMax M2.5 · gratis" },
-    SuggestedModel { id: "openai/gpt-oss-120b:free", label: "GPT OSS 120B · gratis" },
-];
 
 #[cfg(test)]
 mod tests {

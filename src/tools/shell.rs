@@ -173,13 +173,13 @@ fn finish(r: RunResult, timeout: Duration) -> Output {
     let el = theme::human_duration(r.elapsed);
     if r.timed_out {
         let content = format!("Command timed out after {}s and was killed.\nOutput so far:\n{body}", timeout.as_secs());
-        return Output { ok: false, content, summary: format!("timeout dopo {}s", timeout.as_secs()), preview };
+        return Output { ok: false, content, summary: format!("timeout dopo {}s", timeout.as_secs()), preview, redacted: 0 };
     }
     let code = r.code.map(|c| c.to_string()).unwrap_or_else(|| "killed by signal".into());
     let content = if body.is_empty() { format!("exit code: {code}\n(no output)") } else { format!("exit code: {code}\n{body}") };
     let ok = r.code == Some(0);
     let summary = if ok { format!("{el} · {}", theme::n_of(r.lines, "riga", "righe")) } else { format!("exit {code} · {el}") };
-    Output { ok, content, summary, preview }
+    Output { ok, content, summary, preview, redacted: 0 }
 }
 
 fn timeout_of(args: &Value) -> Duration {
@@ -239,6 +239,7 @@ async fn background(command: &str, cwd: &std::path::Path, sh: &str, flag: &str) 
             content: format!("Process exited immediately with {st}.\nOutput:\n{head}"),
             summary: format!("terminato subito ({st})"),
             preview: vec![],
+            redacted: 0,
         },
         _ => {
             std::mem::forget(child);

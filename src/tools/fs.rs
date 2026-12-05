@@ -39,13 +39,14 @@ pub fn read_file(args: &Value, ctx: &Ctx) -> Output {
     let mut out = String::new();
     let mut total_lines = 0;
     let mut errors = 0;
+    let mut redacted = 0;
     for p in &paths {
         let target = resolve(&ctx.cwd, p);
         let shown = display_path(&ctx.cwd, &target);
         if paths.len() > 1 {
             out.push_str(&format!("==> {shown} <==\n"));
         }
-        match read_one(&target, offset, limit, budget) {
+        match read_one(&target, offset, limit, budget, &mut redacted) {
             Ok((text, n)) => {
                 total_lines += n;
                 out.push_str(&text);
@@ -67,10 +68,12 @@ pub fn read_file(args: &Value, ctx: &Ctx) -> Output {
     } else {
         crate::ui::theme::n_of(total_lines, "riga", "righe")
     };
-    Output::ok(out, summary)
+    let mut o = Output::ok(out, summary);
+    o.redacted = redacted;
+    o
 }
 
-fn read_one(target: &Path, offset: usize, limit: usize, budget: usize) -> Result<(String, usize), String> {
+fn read_one(target: &Path, offset: usize, limit: usize, budget: usize, redacted: &mut usize) -> Result<(String, usize), String> {
     let meta = std::fs::metadata(target).map_err(|e| format!("{}: {e}", target.display()))?;
     if meta.is_dir() {
         let tree = list_tree(target, 1, 200);
@@ -83,7 +86,12 @@ fn read_one(target: &Path, offset: usize, limit: usize, budget: usize) -> Result
     if is_binary(&bytes) {
         return Ok((format!("(binary file, {} bytes)\n", bytes.len()), 0));
     }
-    let text = String::from_utf8_lossy(&bytes);
+    let mut text = String::from_utf8_lossy(&bytes);
+    if target.file_name().and_then(|n| n.to_str()).is_some_and(crate::privacy::is_env_file) {
+        let (clean, n) = crate::privacy::redact_env_file(&text);
+        text = clean.into();
+        *redacted += n;
+    }
     let total = text.lines().count();
     if total == 0 {
         return Ok(("(empty file)\n".into(), 0));

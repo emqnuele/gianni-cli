@@ -31,11 +31,13 @@ pub struct Output {
     pub summary: String,
     /// Optional preview lines (diff, command tail, todo list...).
     pub preview: Vec<String>,
+    /// Secrets already hidden by the tool itself (e.g. `.env` values).
+    pub redacted: usize,
 }
 
 impl Output {
     pub fn ok(content: impl Into<String>, summary: impl Into<String>) -> Self {
-        Output { ok: true, content: content.into(), summary: summary.into(), preview: vec![] }
+        Output { ok: true, content: content.into(), summary: summary.into(), preview: vec![], redacted: 0 }
     }
     pub fn err(msg: impl Into<String>) -> Self {
         let m: String = msg.into();
@@ -44,6 +46,7 @@ impl Output {
             summary: crate::ui::theme::truncate(m.lines().next().unwrap_or(""), 120),
             content: format!("Error: {m}"),
             preview: vec![],
+            redacted: 0,
         }
     }
     pub fn with_preview(mut self, p: Vec<String>) -> Self {

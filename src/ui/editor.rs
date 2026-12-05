@@ -40,6 +40,8 @@ struct St {
     hist_idx: Option<usize>,
     draft: Vec<char>,
     menu_sel: usize,
+    /// First visible row of the menu (it scrolls when longer than the screen).
+    menu_top: usize,
     menu_hidden: bool,
     rows_above: usize,
     last_ctrl_c: Option<Instant>,
@@ -86,6 +88,7 @@ impl Editor {
             hist_idx: None,
             draft: vec![],
             menu_sel: 0,
+            menu_top: 0,
             menu_hidden: false,
             rows_above: 0,
             last_ctrl_c: None,
@@ -211,6 +214,10 @@ impl Editor {
                         self.history_step(&mut st, 1);
                     }
                 }
+                KeyCode::PageUp if !menu.is_empty() && !st.menu_hidden => st.menu_sel = st.menu_sel.saturating_sub(menu_rows(menu.len())),
+                KeyCode::PageDown if !menu.is_empty() && !st.menu_hidden => {
+                    st.menu_sel = (st.menu_sel + menu_rows(menu.len())).min(menu.len() - 1)
+                }
                 KeyCode::Left if ctrl || alt => st.cur = word_left(&st.buf, st.cur),
                 KeyCode::Right if ctrl || alt => st.cur = word_right(&st.buf, st.cur),
                 KeyCode::Char('b') if alt => st.cur = word_left(&st.buf, st.cur),
@@ -249,6 +256,7 @@ impl Editor {
                     insert(&mut st, c.encode_utf8(&mut tmp));
                     st.menu_hidden = false;
                     st.menu_sel = 0;
+                    st.menu_top = 0;
                 }
                 _ => {}
             }
@@ -307,11 +315,25 @@ impl Editor {
             return vec![];
         }
         if st.buf.first() == Some(&'/') && !st.buf.iter().any(|c| c.is_whitespace()) {
-            let typed: String = st.buf.iter().collect();
-            return self
-                .commands
-                .iter()
-                .filter(|c| c.name.starts_with(&typed))
+            let typed: String = st.buf.iter().collect::<String>().to_lowercase();
+            let q = typed.trim_start_matches('/');
+            // prefix matches first, then anywhere in the name, then in the description
+            let score = |c: &SlashCmd| {
+                if c.name.starts_with(&typed) {
+                    Some(0)
+                } else if q.len() >= 2 && c.name.contains(q) {
+                    Some(1)
+                } else if q.len() >= 3 && c.desc.to_lowercase().contains(q) {
+                    Some(2)
+                } else {
+                    None
+                }
+            };
+            let mut hits: Vec<(usize, &SlashCmd)> = self.commands.iter().filter_map(|c| score(c).map(|s| (s, c))).collect();
+            hits.sort_by_key(|(s, _)| *s);
+            return hits
+                .into_iter()
+                .map(|(_, c)| c)
                 .map(|c| MenuItem {
                     value: c.name.to_string(),
                     label: if c.args.is_empty() { c.name.to_string() } else { format!("{} {}", c.name, c.args) },
@@ -326,16 +348,24 @@ impl Editor {
             let files = self.files.as_ref().unwrap();
             let mut scored: Vec<(usize, &String)> = files.iter().filter_map(|f| fuzzy(&q, f).map(|s| (s, f))).collect();
             scored.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())));
-            return scored.into_iter().take(8).map(|(_, f)| MenuItem { value: f.clone(), label: f.clone(), desc: String::new() }).collect();
+            return scored
+                .into_iter()
+                .take(50)
+                .map(|(_, f)| MenuItem { value: f.clone(), label: f.clone(), desc: String::new() })
+                .collect();
         }
         vec![]
     }
 
     fn draw(&self, st: &mut St, status: &str, menu: &[MenuItem]) {
         let width = theme::width();
+        let height = theme::height();
         let cw = width.saturating_sub(3).max(10);
         let (lines, (crow, ccol)) = layout(&st.buf, st.cur, cw);
-        let max_rows = theme::height().saturating_sub(6 + menu.len().min(8)).max(3);
+        // the whole widget must fit on screen, or the cursor-up redraw tears:
+        // rule + input + rule + status + menu ≤ height - 1
+        let menu_rows = menu_rows(menu.len()).min(height.saturating_sub(6)).max(menu.len().min(2));
+        let max_rows = height.saturating_sub(5 + menu_rows).max(1);
         let start = if lines.len() > max_rows { crow.saturating_sub(max_rows - 1).min(lines.len() - max_rows) } else { 0 };
         let end = (start + max_rows).min(lines.len());
 
@@ -358,16 +388,25 @@ impl Editor {
             None => status.to_string(),
         };
         out.push(status_line);
-        for (i, item) in menu.iter().take(8).enumerate() {
-            let sel = i == st.menu_sel;
-            let label = theme::truncate(&item.label, width / 2);
-            let label = if sel { Style::new().fg(theme::pal().accent).bold().paint(&label) } else { theme::muted(&label) };
-            let pad = (width / 2 + 2).saturating_sub(theme::visible_width(&label));
-            let desc = theme::faint(&theme::truncate(&item.desc, width.saturating_sub(width / 2 + 6)));
-            let marker = if sel { theme::accent("❯ ") } else { "  ".into() };
-            out.push(format!("  {marker}{label}{}{desc}", " ".repeat(pad)));
-        }
 
+        st.menu_top = super::select::scroll_top(st.menu_sel, st.menu_top, menu.len(), menu_rows);
+        let scrolls = menu.len() > menu_rows;
+        // label column sized to the longest label, so descriptions sit close
+        let label_w = menu.iter().map(|m| theme::visible_width(&m.label)).max().unwrap_or(0).min(width / 2).max(8);
+        let desc_w = width.saturating_sub(label_w + 8 + if scrolls { 2 } else { 0 });
+        for (i, item) in menu.iter().enumerate().skip(st.menu_top).take(menu_rows) {
+            let sel = i == st.menu_sel;
+            let label = theme::truncate(&item.label, label_w);
+            let pad = label_w + 2 - theme::visible_width(&label);
+            let label = if sel { Style::new().fg(theme::pal().accent).bold().paint(&label) } else { theme::muted(&label) };
+            let desc = theme::truncate(&item.desc, desc_w);
+            let desc_pad = desc_w.saturating_sub(theme::visible_width(&desc));
+            let desc = if sel { Style::new().fg(theme::pal().text).paint(&desc) } else { theme::faint(&desc) };
+            let marker = if sel { theme::accent("❯ ") } else { "  ".into() };
+            let bar = super::select::scrollbar(i, st.menu_top, menu.len(), menu_rows);
+            let tail = if bar.is_empty() { String::new() } else { format!("{} {bar}", " ".repeat(desc_pad)) };
+            out.push(format!("  {marker}{label}{}{desc}{tail}", " ".repeat(pad)));
+        }
         let mut frame = String::from("\x1b[?25l\r");
         if st.rows_above > 0 {
             frame.push_str(&format!("\x1b[{}A", st.rows_above));
@@ -391,6 +430,11 @@ impl Editor {
         let _ = err.write_all(frame.as_bytes());
         let _ = err.flush();
     }
+}
+
+/// Rows the completion menu may use (before fitting it to the terminal).
+fn menu_rows(len: usize) -> usize {
+    len.min(10)
 }
 
 /// Styled echo of a submitted message, as it stays in the scrollback.

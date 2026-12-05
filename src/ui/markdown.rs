@@ -120,12 +120,18 @@ impl MdStream {
         let line = line.trim_end_matches('\r').to_string();
 
         if self.code.is_none() && line.trim_start().starts_with('|') {
-            let shown = line.replace('\t', "    ");
-            let w = theme::visible_width(&shown);
-            let _ = out.write_all(shown.as_bytes());
-            let _ = out.write_all(b"\n");
-            self.table_rows += w.max(1).div_ceil(theme::width());
+            // tables are drawn once complete (so they can be aligned whatever
+            // their height); meanwhile a single live line says one is coming
             self.table.push(line);
+            let n = self.table.len().saturating_sub(2).max(1);
+            let mut s = String::new();
+            if self.table_rows > 0 {
+                s.push_str("\x1b[1A\r\x1b[2K");
+            }
+            s.push_str(&theme::faint(&format!("  ┄ tabella · {} …", theme::n_of(n, "riga", "righe"))));
+            s.push('\n');
+            let _ = out.write_all(s.as_bytes());
+            self.table_rows = 1;
             self.wrote_any = true;
             return;
         }
@@ -144,11 +150,9 @@ impl MdStream {
             return;
         }
         let rows = std::mem::take(&mut self.table);
-        let printed = std::mem::replace(&mut self.table_rows, 0);
-        if printed + 1 >= theme::height() {
-            return; // can't scroll back far enough to redraw: keep the raw table
+        if std::mem::replace(&mut self.table_rows, 0) > 0 {
+            let _ = out.write_all(b"\x1b[1A\r\x1b[2K");
         }
-        let _ = out.write_all(format!("\x1b[{printed}A\r\x1b[J").as_bytes());
         for l in render_table(&rows, theme::width().saturating_sub(1)) {
             let _ = out.write_all(l.as_bytes());
             let _ = out.write_all(b"\n");
@@ -502,6 +506,52 @@ pub fn wrap_spans(spans: &[Span], width: usize, first: (&str, usize), cont: (&st
     lines
 }
 
+/// Word-wrap plain text to `w` columns (hard-breaking words that don't fit).
+fn wrap_plain(text: &str, w: usize) -> Vec<String> {
+    let w = w.max(1);
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let mut word = word.to_string();
+        loop {
+            let cur = lines.last_mut().unwrap();
+            let used = theme::visible_width(cur);
+            let ww = theme::visible_width(&word);
+            let gap = usize::from(used > 0);
+            if used + gap + ww <= w {
+                if gap == 1 {
+                    cur.push(' ');
+                }
+                cur.push_str(&word);
+                break;
+            }
+            if used > 0 {
+                lines.push(String::new());
+                continue;
+            }
+            // a single word longer than the column
+            let mut head = String::new();
+            let mut hw = 0;
+            let mut rest = String::new();
+            for ch in word.chars() {
+                let cw = ch.width().unwrap_or(0);
+                if hw + cw <= w && rest.is_empty() {
+                    head.push(ch);
+                    hw += cw;
+                } else {
+                    rest.push(ch);
+                }
+            }
+            cur.push_str(&head);
+            if rest.is_empty() {
+                break;
+            }
+            lines.push(String::new());
+            word = rest;
+        }
+    }
+    lines
+}
+
 fn render_table(rows: &[String], max_width: usize) -> Vec<String> {
     let parse = |r: &str| -> Vec<String> {
         let t = r.trim();
@@ -559,19 +609,28 @@ fn render_table(rows: &[String], max_width: usize) -> Vec<String> {
     let mut out = vec![border("┌", "┬", "┐")];
     let bar = theme::faint("│");
     for (ri, r) in rendered.iter().enumerate() {
-        let mut line = bar.clone();
-        for (ci, cell) in r.iter().enumerate() {
-            let w = theme::visible_width(cell);
-            let cell = if w > widths[ci] {
-                let plain = theme::strip_ansi(cell);
-                theme::truncate(&plain, widths[ci])
-            } else {
-                cell.clone()
-            };
-            let pad = widths[ci].saturating_sub(theme::visible_width(&cell));
-            line.push_str(&format!(" {}{} {}", cell, " ".repeat(pad), bar));
+        // cells wider than their column wrap onto extra lines
+        let cells: Vec<Vec<String>> = r
+            .iter()
+            .enumerate()
+            .map(|(ci, cell)| {
+                if theme::visible_width(cell) <= widths[ci] {
+                    vec![cell.clone()]
+                } else {
+                    wrap_plain(&theme::strip_ansi(cell), widths[ci])
+                }
+            })
+            .collect();
+        let height = cells.iter().map(|c| c.len()).max().unwrap_or(1);
+        for k in 0..height {
+            let mut line = bar.clone();
+            for (ci, c) in cells.iter().enumerate() {
+                let cell = c.get(k).cloned().unwrap_or_default();
+                let pad = widths[ci].saturating_sub(theme::visible_width(&cell));
+                line.push_str(&format!(" {}{} {}", cell, " ".repeat(pad), bar));
+            }
+            out.push(line);
         }
-        out.push(line);
         if header_rows > 0 && ri + 1 == header_rows {
             out.push(border("├", "┼", "┤"));
         }
@@ -630,6 +689,21 @@ mod tests {
         assert_eq!(list_marker("12. item").unwrap().0, "12.");
         assert!(list_marker("-item").is_none());
         assert!(list_marker("2025. was a year").is_none());
+    }
+
+    #[test]
+    fn long_cells_wrap_instead_of_vanishing() {
+        let rows = vec![
+            "| progetto | note |".to_string(),
+            "|---|---|".to_string(),
+            "| omni-streaming-base | una descrizione molto lunga che non entra nella colonna e deve andare a capo |".to_string(),
+        ];
+        let out = render_table(&rows, 50);
+        let plain: Vec<String> = out.iter().map(|l| theme::strip_ansi(l)).collect();
+        assert!(plain.iter().all(|l| theme::visible_width(l) <= 50), "{plain:#?}");
+        let body = plain.join("\n");
+        assert!(body.contains("deve") && body.contains("andare a capo"), "{body}");
+        assert_eq!(wrap_plain("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
     }
 
     #[test]
