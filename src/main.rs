@@ -13,6 +13,7 @@ mod settings;
 mod shellhook;
 mod tools;
 mod ui;
+mod update;
 
 use agent::{Agent, Outcome};
 use config::{Config, Mode, SUGGESTED_MODELS};
@@ -277,6 +278,8 @@ async fn subcommand(w: &[&str]) -> Option<i32> {
                 }
             }
         }
+        ["update"] | ["upgrade"] | ["aggiorna"] => ok(update::run(false).await),
+        ["update", "--force"] => ok(update::run(true).await),
         ["sessions"] => {
             sessions();
             0
@@ -648,6 +651,7 @@ fn help() {
         ("gianni undo", "annulla le ultime modifiche ai file"),
         ("gianni reset", "nuova conversazione in questo terminale"),
         ("gianni sessions", "conversazioni recenti"),
+        ("gianni update", "aggiorna gianni all'ultima versione"),
         ("gianni settings", "impostazioni con anteprima live"),
         ("gianni theme [nome]", "temi: mediterraneo, amalfi, vesuvio, laguna, latte, carbone"),
         ("gianni cost", "quanto hai speso e quanto credito resta (OpenRouter)"),

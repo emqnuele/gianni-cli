@@ -21,18 +21,41 @@ Works with any model on [OpenRouter](https://openrouter.ai) (free ones included)
 
 ## Install
 
+macOS / Linux:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/emqnuele/gianni-cli/main/install.sh | bash
 gianni setup
 ```
 
-`install.sh` downloads a prebuilt binary (Linux/macOS, x86_64/arm64) and falls back to building from source. From source:
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/emqnuele/gianni-cli/main/install.ps1 | iex
+gianni setup
+```
+
+The installers download the prebuilt binary of the latest [release](https://github.com/emqnuele/gianni-cli/releases) (Linux and macOS on x86_64/arm64, Windows x86_64), verify its SHA-256 checksum and put it in `~/.local/bin` (`%LOCALAPPDATA%\gianni\bin` on Windows). Without a prebuilt binary for your platform, `install.sh` builds from source with Cargo. Pin a version with `GIANNI_VERSION=v2.0.0`, change the folder with `GIANNI_BIN_DIR`.
+
+From source:
 
 ```sh
 cargo install --locked --git https://github.com/emqnuele/gianni-cli gianni
 ```
 
-`gianni setup` asks for your [OpenRouter key](https://openrouter.ai/keys) (hidden input, never in your shell history), installs the shell integration and lets you pick a permission mode.
+`gianni setup` asks for your [OpenRouter key](https://openrouter.ai/keys) (hidden input, never in your shell history), checks it, lets you pick a model from the live catalog, installs the shell integration and sets the permission mode.
+
+### Updating
+
+```sh
+gianni update
+```
+
+downloads the latest release for your platform, verifies the checksum and replaces the binary in place. Once a day gianni checks for a new version in the background and tells you at startup (`GIANNI_NO_UPDATE_CHECK=1` or `gianni config set updateCheck false` to turn it off).
+
+### Coming from gianni 1.x (Node)
+
+Just run the installer: it uninstalls the old npm package (`gianni-cli`) and its clone in `~/.gianni-cli`, and warns you if another `gianni` still comes first in your `PATH`. Your `~/.gianni/config.json` (API key, model, permission mode) is read as-is. The 1.x source is kept at the [`v1.0.0`](https://github.com/emqnuele/gianni-cli/releases/tag/v1.0.0) tag.
 
 ## Usage
 

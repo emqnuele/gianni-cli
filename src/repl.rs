@@ -99,12 +99,15 @@ pub async fn run(agent: &mut Agent, show_banner: bool) -> Outcome {
         } else {
             lines.push(theme::faint(&fit("/ comandi · @ file · shift+tab permessi".into())));
         }
-        if !crate::context::hook_log().exists() && std::env::var("GIANNI_SHELL_PID").is_err() {
+        if let Some(v) = crate::update::available() {
+            lines.push(theme::paint(theme::pal().accent2, &fit(format!("↑ gianni {v} è disponibile · gianni update"))));
+        } else if !crate::context::hook_log().exists() && std::env::var("GIANNI_SHELL_PID").is_err() {
             lines.push(theme::faint(&fit("tip: `gianni setup` per collegare la shell".into())));
         }
         ui::banner(env!("CARGO_PKG_VERSION"), &lines);
     }
     crate::billing::refresh_bg(&agent.client, 60);
+    crate::update::check_in_background();
     let hist = crate::config::path("history.jsonl");
     crate::config::ensure_dir(&crate::config::home());
     let mut editor = Editor::new(hist, COMMANDS, agent.cwd().to_path_buf());

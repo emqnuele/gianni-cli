@@ -11,6 +11,7 @@ readme = "README.md"
 keywords = ["cli", "ai", "agent", "terminal", "llm"]
 categories = ["command-line-utilities"]
 rust-version = "1.85"
+build = "build.rs"
 
 [[bin]]
 name = "gianni"
@@ -32,6 +33,7 @@ regex = "1"
 html2text = "0.17"
 dirs = "6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
