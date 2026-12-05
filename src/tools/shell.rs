@@ -166,7 +166,7 @@ fn finish(r: RunResult, timeout: Duration) -> Output {
         let mut p: Vec<String> =
             ls.iter().skip(n.saturating_sub(take)).map(|l| theme::faint(&theme::truncate(l, theme::width().saturating_sub(8)))).collect();
         if n > take {
-            p.insert(0, theme::faint(&format!("… {} righe sopra", n - take)));
+            p.insert(0, theme::faint(&format!("… {} sopra", theme::n_of(n - take, "riga", "righe"))));
         }
         p
     };
@@ -178,7 +178,7 @@ fn finish(r: RunResult, timeout: Duration) -> Output {
     let code = r.code.map(|c| c.to_string()).unwrap_or_else(|| "killed by signal".into());
     let content = if body.is_empty() { format!("exit code: {code}\n(no output)") } else { format!("exit code: {code}\n{body}") };
     let ok = r.code == Some(0);
-    let summary = if ok { format!("{el} · {} righe", r.lines) } else { format!("exit {code} · {el}") };
+    let summary = if ok { format!("{el} · {}", theme::n_of(r.lines, "riga", "righe")) } else { format!("exit {code} · {el}") };
     Output { ok, content, summary, preview }
 }
 

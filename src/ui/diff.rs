@@ -69,7 +69,11 @@ pub fn render(path: &str, old: &str, new: &str, max_lines: usize) -> Vec<String>
         }
     }
     if total > out.len() {
-        out.push(theme::faint(&format!("{:>gw$}  … altre {} righe", "", total - out.len())));
+        out.push(theme::faint(&format!(
+            "{:>gw$}  … {}",
+            "",
+            if total - out.len() == 1 { "un'altra riga".to_string() } else { format!("altre {} righe", total - out.len()) }
+        )));
     }
     out
 }
@@ -90,7 +94,11 @@ pub fn render_new(path: &str, content: &str, max_lines: usize) -> Vec<String> {
         })
         .collect();
     if total > max_lines {
-        out.push(theme::faint(&format!("{:>gw$} … altre {} righe", "", total - max_lines)));
+        out.push(theme::faint(&format!(
+            "{:>gw$} … {}",
+            "",
+            if total - max_lines == 1 { "un'altra riga".to_string() } else { format!("altre {} righe", total - max_lines) }
+        )));
     }
     out
 }

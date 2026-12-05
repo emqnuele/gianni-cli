@@ -341,13 +341,10 @@ impl Editor {
 
         let mut out: Vec<String> = Vec::new();
         let rule = theme::faint(&"─".repeat(width));
-        out.push(rule.clone());
-        let prompt = Style::new().fg(theme::ACCENT).bold().paint("›");
+        out.push(top_rule(width));
+        let prompt = Style::new().fg(theme::ACCENT).bold().paint("❯");
         if st.buf.is_empty() {
-            out.push(format!(
-                "{prompt} {}",
-                theme::faint(&theme::truncate("Chiedi qualcosa a gianni…  (/ comandi · @ allega file · \\⏎ a capo)", cw))
-            ));
+            out.push(format!("{prompt} {}", theme::faint(&theme::truncate("Chiedimi qualcosa…  / comandi · @ file · ! shell", cw))));
         } else {
             for (i, l) in lines[start..end].iter().enumerate() {
                 let text: String = l.iter().collect();
@@ -396,13 +393,28 @@ impl Editor {
     }
 }
 
+/// Input box top border: terracotta fading into the background.
+fn top_rule(width: usize) -> String {
+    if !theme::caps().color {
+        return "─".repeat(width);
+    }
+    let mut s = String::new();
+    for i in 0..width {
+        let t = (i as f32 / (width as f32 * 0.6)).min(1.0);
+        let c = theme::lerp(theme::ACCENT, theme::FAINT, t.powf(0.7));
+        s.push_str(&format!("\x1b[{}m─", theme::fg_code(c)));
+    }
+    s.push_str("\x1b[0m");
+    s
+}
+
 /// Styled echo of a submitted message, as it stays in the scrollback.
 pub fn echo(text: &str) -> String {
     let width = theme::width();
-    let bg = (40, 42, 52);
+    let bg = theme::USER_BG;
     let mut out = String::new();
     for (i, line) in text.lines().enumerate() {
-        let lead = if i == 0 { "› " } else { "  " };
+        let lead = if i == 0 { "❯ " } else { "  " };
         let body = theme::truncate(line, width.saturating_sub(3));
         let pad = width.saturating_sub(2 + theme::visible_width(&body) + 1);
         let st = Style::new().bg(bg).fg(theme::TEXT);

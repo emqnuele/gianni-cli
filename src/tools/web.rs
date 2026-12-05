@@ -170,7 +170,7 @@ pub async fn web_search(args: &Value) -> Output {
     for (i, (title, url, snippet)) in results.iter().enumerate() {
         out.push_str(&format!("{}. {title}\n   {url}\n   {snippet}\n", i + 1));
     }
-    Output::ok(out, format!("{} risultati", results.len()))
+    Output::ok(out, crate::ui::theme::n_of(results.len(), "risultato", "risultati"))
 }
 
 pub fn parse_ddg(html: &str, max: usize) -> Vec<(String, String, String)> {

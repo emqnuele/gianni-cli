@@ -8,19 +8,24 @@ use std::sync::OnceLock;
 
 pub type Rgb = (u8, u8, u8);
 
-pub const ACCENT: Rgb = (94, 200, 236);
-pub const ACCENT2: Rgb = (176, 140, 255);
-pub const OK: Rgb = (110, 214, 140);
-pub const ERR: Rgb = (240, 104, 104);
-pub const WARN: Rgb = (240, 192, 96);
-pub const MUTED: Rgb = (140, 142, 152);
-pub const FAINT: Rgb = (96, 98, 110);
-pub const TEXT: Rgb = (226, 228, 234);
-pub const CODE: Rgb = (240, 170, 120);
-pub const ADD_BG: Rgb = (22, 58, 34);
-pub const DEL_BG: Rgb = (70, 24, 30);
-pub const ADD_FG: Rgb = (130, 220, 150);
-pub const DEL_FG: Rgb = (240, 130, 130);
+// Palette "mediterranea": terracotta, limoncello, basilico, pomodoro on warm greys.
+pub const ACCENT: Rgb = (232, 122, 88); // terracotta
+pub const ACCENT2: Rgb = (244, 202, 112); // limoncello
+pub const OK: Rgb = (134, 196, 120); // basilico
+pub const ERR: Rgb = (232, 86, 76); // pomodoro
+pub const WARN: Rgb = (244, 186, 96); // albicocca
+pub const MUTED: Rgb = (160, 150, 138);
+pub const FAINT: Rgb = (104, 96, 90);
+pub const TEXT: Rgb = (238, 230, 216); // crema
+pub const CODE: Rgb = (240, 196, 132);
+pub const LINK: Rgb = (150, 196, 214); // azzurro mare
+pub const VERDE: Rgb = (0, 156, 84);
+pub const ROSSO: Rgb = (218, 48, 60);
+pub const USER_BG: Rgb = (46, 40, 36);
+pub const ADD_BG: Rgb = (30, 54, 34);
+pub const DEL_BG: Rgb = (68, 30, 28);
+pub const ADD_FG: Rgb = (150, 214, 140);
+pub const DEL_FG: Rgb = (238, 128, 116);
 
 pub struct Caps {
     pub color: bool,
@@ -137,10 +142,6 @@ impl Style {
     }
     pub const fn italic(mut self) -> Self {
         self.italic = true;
-        self
-    }
-    pub const fn underline(mut self) -> Self {
-        self.underline = true;
         self
     }
     pub const fn strike(mut self) -> Self {
@@ -351,6 +352,11 @@ pub fn human_duration(d: std::time::Duration) -> String {
     } else {
         format!("{}m{:02}s", (s / 60.0) as u64, (s % 60.0) as u64)
     }
+}
+
+/// Italian count with the right noun form: `n_of(1, "riga", "righe")` → "1 riga".
+pub fn n_of(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// Shorten a path by replacing the home dir with `~`.

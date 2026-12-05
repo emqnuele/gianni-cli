@@ -196,7 +196,7 @@ impl Agent {
         let max_steps = self.cfg.max_steps.max(1);
         for _step in 0..max_steps {
             let body = self.request_body();
-            spinner::start(if after_tools { "Ragiono sui risultati" } else { "Penso" });
+            spinner::start(if after_tools { ui::brand::after_tools() } else { ui::brand::thinking() });
             let mut md = MdStream::new();
             let mut text_started = false;
             let mut streamed = String::new();

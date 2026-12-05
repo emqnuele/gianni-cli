@@ -4,20 +4,13 @@
 
 Works with any model on [OpenRouter](https://openrouter.ai) (free ones included) or any OpenAI-compatible endpoint (Ollama, LM Studio, vLLM, …).
 
-```
-› why is the build failing?
-◆ Leggo Cargo.toml, src/main.rs
-  └ ✓ 2 file · 412 righe
-◆ Eseguo cargo build
-  └ ✗ exit 101 · 3.1s
-◆ Modifico src/main.rs
-    41 -    let cfg = Config::load()?;
-    41 +    let cfg = Config::load().context("reading config")?;
-  └ ✓ +1 −1
+![gianni fixing a failing test suite](docs/screenshots/session.png)
 
-The build failed because `Config::load` returns `io::Error`, which doesn't convert…
-  ↑ 12k · ↓ 640 · cache 81% · $0.0031 · 9.4s
-```
+<details><summary>v1 → v2</summary>
+
+![before and after](docs/screenshots/before-after.png)
+
+</details>
 
 ## Install
 

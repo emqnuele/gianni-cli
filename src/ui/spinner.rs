@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const TAIL_MAX: usize = 5;
 
 struct State {
@@ -129,8 +128,8 @@ fn shimmer(label: &str, frame: usize) -> String {
     let n = chars.len();
     let period = n + 12;
     let pos = (frame % period) as f32 - 6.0;
-    let base: Rgb = (150, 152, 162);
-    let hi: Rgb = (250, 252, 255);
+    let base: Rgb = (176, 160, 142);
+    let hi: Rgb = (255, 238, 206);
     let mut out = String::new();
     for (i, c) in chars.iter().enumerate() {
         let d = (i as f32 - pos).abs();
@@ -146,9 +145,7 @@ fn draw(st: &mut State) {
     st.frame += 1;
     let width = theme::width();
     let elapsed = st.start.elapsed();
-    let hue = (st.frame as f32 * 0.08).sin() * 0.5 + 0.5;
-    let glyph_col = theme::lerp(theme::ACCENT, theme::ACCENT2, hue);
-    let glyph = FRAMES[st.frame % FRAMES.len()];
+    let glyph = super::brand::wave(st.frame, 6);
 
     let mut meta = vec![theme::human_duration(Duration::from_secs(elapsed.as_secs()))];
     if st.tokens > 0 {
@@ -159,7 +156,7 @@ fn draw(st: &mut State) {
     }
     let meta = meta.join(" · ");
 
-    let label_room = width.saturating_sub(theme::visible_width(&meta) + 8).max(10);
+    let label_room = width.saturating_sub(theme::visible_width(&meta) + 10).max(10);
     let label = theme::truncate(&st.label, label_room);
     let detail_room = label_room.saturating_sub(theme::visible_width(&label) + 1);
     let detail = if st.detail.is_empty() || detail_room < 6 {
@@ -169,17 +166,11 @@ fn draw(st: &mut State) {
     };
 
     let mut frame = clear_seq(st.rows_drawn);
-    frame.push_str(&format!(
-        "{} {}{} {}",
-        theme::paint(glyph_col, glyph),
-        shimmer(&label, st.frame),
-        detail,
-        theme::faint(&format!("({meta})"))
-    ));
+    frame.push_str(&format!("{} {}{} {}", glyph, shimmer(&label, st.frame), detail, theme::faint(&format!("({meta})"))));
     let mut rows = 1;
     for line in &st.tail {
         frame.push_str("\r\n");
-        frame.push_str(&theme::faint(&format!("  │ {}", theme::truncate(line, width.saturating_sub(6)))));
+        frame.push_str(&theme::faint(&format!("    │ {}", theme::truncate(line, width.saturating_sub(6)))));
         rows += 1;
     }
     st.rows_drawn = rows;

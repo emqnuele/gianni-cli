@@ -49,22 +49,26 @@ fn status_line(agent: &Agent) -> String {
 
 pub async fn run(agent: &mut Agent, show_banner: bool) -> Outcome {
     if show_banner {
-        let mut lines = vec![format!(
-            "{}  {}",
-            theme::muted(&agent.cfg.model),
-            theme::faint(&format!("· {} · {}", agent.mode.name(), theme::tilde(agent.cwd())))
-        )];
+        let room = theme::width().saturating_sub(48).max(30);
+        let fit = |t: String| theme::truncate(&t, room);
+        let branch = crate::context::git_root(agent.cwd())
+            .and_then(|r| crate::context::git_branch(&r))
+            .map(|b| format!(" ⎇ {b}"))
+            .unwrap_or_default();
+        let mut lines =
+            vec![theme::muted(&fit(agent.cfg.model.clone())), theme::faint(&fit(format!("{}{branch}", theme::tilde(agent.cwd()))))];
         let n = agent.session.messages.iter().filter(|m| m.role == "user").count();
         if n > 0 {
-            let msg = format!(
-                "continuo la conversazione di questo terminale ({n} {}{}) · /clear per ricominciare",
-                if n == 1 { "messaggio" } else { "messaggi" },
-                agent.session.title.as_ref().map(|t| format!(": \"{}\"", theme::truncate(t.trim(), 30))).unwrap_or_default()
-            );
-            lines.push(theme::faint(&theme::truncate(&msg, theme::width().saturating_sub(3))));
+            let title = agent.session.title.as_deref().map(|t| format!(" · \"{}\"", t.trim())).unwrap_or_default();
+            lines.push(theme::paint(
+                theme::ACCENT2,
+                &fit(format!("↺ riprendo da {n} {}{title}", if n == 1 { "messaggio" } else { "messaggi" })),
+            ));
+        } else {
+            lines.push(theme::faint(&fit("/ comandi · @ file · shift+tab permessi".into())));
         }
         if !crate::context::hook_log().exists() && std::env::var("GIANNI_SHELL_PID").is_err() {
-            lines.push(theme::faint("suggerimento: `gianni setup` collega la shell, così vedo i comandi falliti e i loro exit code"));
+            lines.push(theme::faint(&fit("tip: `gianni setup` per collegare la shell".into())));
         }
         ui::banner(env!("CARGO_PKG_VERSION"), &lines);
     }
@@ -116,6 +120,7 @@ pub async fn run(agent: &mut Agent, show_banner: bool) -> Outcome {
         ui::blank();
     }
     agent.save();
+    ui::brand::goodbye();
     Outcome::Done
 }
 

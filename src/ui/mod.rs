@@ -1,3 +1,4 @@
+pub mod brand;
 pub mod diff;
 pub mod editor;
 pub mod highlight;
@@ -47,14 +48,14 @@ pub fn tool_header(title: &str, detail: &str) {
     let width = theme::width();
     let room = width.saturating_sub(theme::visible_width(title) + 5);
     let detail = theme::truncate(detail, room);
-    line(&format!("{} {} {}", theme::paint(theme::ACCENT2, "◆"), Style::new().bold().paint(title), theme::muted(&detail)));
+    line(&format!("{} {} {}", theme::accent("◆"), Style::new().bold().paint(title), theme::muted(&detail)));
 }
 
 /// Result line of a tool card plus optional preview lines.
 pub fn tool_result(ok: bool, summary: &str, preview: &[String]) {
     let icon = if ok { theme::ok("✓") } else { theme::err("✗") };
     let summary = if ok { theme::muted(summary) } else { theme::err(summary) };
-    line(&format!("  {} {} {}", theme::faint("└"), icon, summary));
+    line(&format!("  {} {} {}", theme::faint("╰"), icon, summary));
     for p in preview {
         line(&format!("    {p}"));
     }
@@ -77,32 +78,11 @@ pub fn restore_terminal() {
 
 /// Animated wordmark shown when the interactive session starts.
 pub fn banner(version: &str, lines: &[String]) {
-    let word = "gianni";
-    let mut err = std::io::stderr();
-    if theme::interactive() && theme::caps().color {
-        let _ = err.write_all(b"\x1b[?25l");
-        for step in 0..=12 {
-            let t = step as f32 / 12.0;
-            let mut s = String::from("\r  ");
-            for (i, ch) in word.chars().enumerate() {
-                let local = (t * 1.6 - i as f32 * 0.1).clamp(0.0, 1.0);
-                let target = theme::lerp(theme::ACCENT, theme::ACCENT2, i as f32 / 5.0);
-                let c = theme::lerp((30, 32, 40), target, local);
-                s.push_str(&format!("\x1b[1;{}m{}", theme::fg_code(c), ch));
-            }
-            s.push_str("\x1b[0m");
-            let spark = ["  ", " ·", " ✧", " ✦"][(step / 3).min(3)];
-            s.push_str(&theme::paint(theme::ACCENT2, spark));
-            let _ = err.write_all(s.as_bytes());
-            let _ = err.flush();
-            std::thread::sleep(std::time::Duration::from_millis(18));
-        }
-        let _ = err.write_all(format!("  {}\x1b[?25h\n", theme::faint(&format!("v{version}"))).as_bytes());
-    } else {
-        let _ = writeln!(err, "  {word} v{version}");
-    }
-    for l in lines {
-        let _ = writeln!(err, "  {l}");
-    }
-    let _ = writeln!(err);
+    let mut info = vec![format!(
+        "{} {}",
+        Style::new().fg(theme::TEXT).bold().paint(&format!("{}.", brand::greeting())),
+        theme::faint(&format!("gianni {version}"))
+    )];
+    info.extend(lines.iter().cloned());
+    brand::banner(&info);
 }

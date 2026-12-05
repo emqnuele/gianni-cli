@@ -177,7 +177,10 @@ pub fn describe(name: &str, args: &Value, cwd: &Path) -> (String, String) {
                         && !l.trim_start().starts_with("import ")
                 })
                 .unwrap_or("");
-            (format!("Script {}", s("language")), format!("{} righe · {}", code.lines().count(), first.trim()))
+            (
+                format!("Script {}", s("language")),
+                format!("{} · {}", crate::ui::theme::n_of(code.lines().count(), "riga", "righe"), first.trim()),
+            )
         }
         "fetch_url" => ("Scarico".into(), s("url")),
         "web_search" => ("Cerco sul web".into(), s("query")),

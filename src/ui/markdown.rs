@@ -197,7 +197,7 @@ impl MdStream {
             if level <= 6 && trimmed[level..].starts_with(' ') {
                 let text = trimmed[level..].trim().trim_end_matches('#').trim();
                 let base = match level {
-                    1 => Style::new().bold().underline().fg(theme::ACCENT),
+                    1 => Style::new().bold().fg(theme::ACCENT),
                     2 => Style::new().bold().fg(theme::ACCENT),
                     _ => Style::new().bold().fg(theme::TEXT),
                 };
@@ -356,7 +356,7 @@ pub fn inline(s: &str, base: Style) -> Vec<Span> {
                 if let Some((text, url, end)) = parse_link(&chars, i) {
                     flush(&mut buf, &mut out);
                     let mut st = base;
-                    st.fg = Some(theme::ACCENT);
+                    st.fg = Some(theme::LINK);
                     st.underline = true;
                     out.extend(inline(&text, st));
                     if text.trim() != url.trim() && !url.starts_with('#') {

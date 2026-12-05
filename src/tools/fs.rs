@@ -62,7 +62,11 @@ pub fn read_file(args: &Value, ctx: &Ctx) -> Output {
     if errors == paths.len() {
         return Output::err(out.trim_start_matches("Error: ").trim().to_string());
     }
-    let summary = if paths.len() > 1 { format!("{} file · {total_lines} righe", paths.len()) } else { format!("{total_lines} righe") };
+    let summary = if paths.len() > 1 {
+        format!("{} file · {}", paths.len(), crate::ui::theme::n_of(total_lines, "riga", "righe"))
+    } else {
+        crate::ui::theme::n_of(total_lines, "riga", "righe")
+    };
     Output::ok(out, summary)
 }
 
@@ -332,7 +336,7 @@ pub fn grep(args: &Value, ctx: &Ctx) -> Output {
     if total > shown && !files_only {
         out.push_str(&format!("[... {} more matches not shown; refine the pattern or use glob/path]\n", total - shown));
     }
-    Output::ok(clip(&out, MAX_OUTPUT), format!("{total} risultati in {} file", results.len()))
+    Output::ok(clip(&out, MAX_OUTPUT), format!("{} in {} file", crate::ui::theme::n_of(total, "risultato", "risultati"), results.len()))
 }
 
 // ───────────────────────────── writing ─────────────────────────────
@@ -499,7 +503,9 @@ fn commit(name: &str, args: &Value, ctx: &Ctx) -> Output {
             let st = diff::stats(o, &new);
             (format!("+{} −{}", st.added, st.removed), diff::render(&shown, o, &new, 40))
         }
-        None => (format!("nuovo file · {} righe", new.lines().count()), diff::render_new(&shown, &new, 8)),
+        None => {
+            (format!("nuovo file · {}", crate::ui::theme::n_of(new.lines().count(), "riga", "righe")), diff::render_new(&shown, &new, 8))
+        }
     };
     let content = if created {
         format!("Created {shown} ({} lines).", new.lines().count())
