@@ -159,6 +159,8 @@ pub struct Config {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget: Option<f64>,
     pub ui: UiConfig,
+    /// Check GitHub once a day for a newer version.
+    pub update_check: bool,
 }
 
 impl Default for Config {
@@ -177,6 +179,7 @@ impl Default for Config {
             temperature: None,
             budget: None,
             ui: UiConfig::default(),
+            update_check: true,
         }
     }
 }
@@ -309,6 +312,7 @@ impl Config {
                 let v = value.trim().trim_start_matches('$');
                 self.budget = if v.is_empty() || v == "off" || v == "0" { None } else { Some(v.parse::<f64>().map_err(|_| "importo non valido")?.max(0.01)) }
             }
+            "updatecheck" | "updates" => self.update_check = parse_bool(value)?,
             "theme" | "tema" | "ui.theme" => {
                 let p = crate::ui::theme::palette_by_name(value).ok_or_else(|| {
                     format!("temi: {}", crate::ui::theme::PALETTES.iter().map(|p| p.name).collect::<Vec<_>>().join(", "))
@@ -337,7 +341,7 @@ impl Config {
             "deny" | "denylist" => self.permissions.denylist.push(value.to_string()),
             _ => {
                 return Err(format!(
-                    "chiave sconosciuta: {key}\nchiavi: model, apiKey, mode, baseUrl, reasoning, showReasoning, historyLines, maxSteps, smallModel, autoCompact, temperature, budget, theme, banner, spinner, codeTheme, animations, dither, compact, footer, notify, allow, deny"
+                    "chiave sconosciuta: {key}\nchiavi: model, apiKey, mode, baseUrl, reasoning, showReasoning, historyLines, maxSteps, smallModel, autoCompact, temperature, budget, updateCheck, theme, banner, spinner, codeTheme, animations, dither, compact, footer, notify, allow, deny"
                 ))
             }
         }

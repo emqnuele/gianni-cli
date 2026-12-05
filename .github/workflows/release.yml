@@ -2,7 +2,7 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v2.*", "v3.*"]
 
 permissions:
   contents: write
@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
@@ -29,16 +29,43 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - run: cargo build --release --target ${{ matrix.target }}
+      - name: check the tag matches Cargo.toml
+        shell: bash
+        run: |
+          v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != Cargo.toml version $v"; exit 1; }
+      - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: package (unix)
         if: runner.os != 'Windows'
+        shell: bash
         run: |
-          cd target/${{ matrix.target }}/release
-          tar czf ../../../gianni-${{ matrix.target }}.tar.gz gianni
+          mkdir dist
+          cp target/${{ matrix.target }}/release/gianni dist/gianni-${{ matrix.target }}
+          tar czf dist/gianni-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release gianni
       - name: package (windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path target/${{ matrix.target }}/release/gianni.exe -DestinationPath gianni-${{ matrix.target }}.zip
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/gianni.exe dist/gianni-${{ matrix.target }}.exe
+          Compress-Archive -Path target/${{ matrix.target }}/release/gianni.exe -DestinationPath dist/gianni-${{ matrix.target }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gianni-${{ matrix.target }}
+          path: dist/*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
-          files: gianni-${{ matrix.target }}.*
+          files: dist/*
+          generate_release_notes: true
+          make_latest: true
